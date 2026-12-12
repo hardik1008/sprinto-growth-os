@@ -197,7 +197,7 @@ def test_bands_and_review_gate():
     low = dict(mid, enterprise_exposure="smb_only", growth_stage="early_or_mature")  # 74 - 12 - 13 = 49
     assert score_icp(_inp(low)).decision == "not_qualified"
     conflict = score_icp(_inp(evidence={"e1": E("e1"), "e2": E("e2")},
-                              conflicts=[{"criterion": "org_scale", "evidence_ids": ["e1", "e2"], "note": "50 vs 900"}]))
+                              conflicts=[{"criterion": "org_scale", "side_a": ["e1"], "side_b": ["e2"], "note": "50 vs 900"}]))
     assert conflict.decision == "needs_review"
 
 
@@ -465,17 +465,26 @@ def test_campaign_research_and_viewer_forbidden(client, owner, monkeypatch):
     assert client.get(f"/api/campaigns/{camp}").json()["companies"][0]["icp"] is None
 
 
-def test_competitor_gate_needs_compliance_product_wording():
-    clm = {"e1": E("e1", excerpt="AI driven end-to-end contract lifecycle management platform that automates contracts")}
-    assert score_icp(_inp(evidence=clm, competitor_evidence_ids=["e1"])).decision == "qualified"
-    grc = {"e1": E("e1", excerpt="Automate SOC 2 and ISO 27001 compliance in weeks")}
-    assert score_icp(_inp(evidence=grc, competitor_evidence_ids=["e1"])).decision == "not_qualified"
+@pytest.mark.parametrize("excerpt,rejected", [
+    ("AI driven end-to-end contract lifecycle management platform that automates contracts", False),
+    ("Hevo is SOC 2 Type II compliant and GDPR ready", False),
+    ("Chargebee is certified for ISO 27001 and SOC 2, and PCI DSS Level 1 compliant", False),
+    ("We automate billing compliance documents for invoices", False),
+    ("Automate SOC 2 and ISO 27001 compliance in weeks", True),
+    ("The leading trust management platform", True),
+    ("Vanta automates up to 90% of the work for SOC 2", True),
+    ("compliance automation software for startups", True),
+])
+def test_competitor_gate_needs_compliance_product_wording(excerpt, rejected):
+    ev_ = {"e1": E("e1", excerpt=excerpt)}
+    decision = score_icp(_inp(evidence=ev_, competitor_evidence_ids=["e1"])).decision
+    assert (decision == "not_qualified") is rejected
 
 
 def test_conflict_needs_two_reliable_sources():
-    ev_ = {"e1": E("e1"), "s": E("s", rel="0.30")}
-    weak = score_icp(_inp(evidence=ev_, conflicts=[{"criterion": "org_scale", "evidence_ids": ["e1", "s"], "note": "x"}]))
-    assert weak.decision == "qualified"
+    ev_ = {"e1": E("e1"), "e3": E("e3"), "s": E("s", rel="0.30")}
+    weak = score_icp(_inp(evidence=ev_, conflicts=[{"criterion": "org_scale", "side_a": ["e1", "e3"], "side_b": ["s"], "note": "x"}]))
+    assert weak.decision == "qualified"  # two agreeing official items vs one snippet is not a conflict
     ev2 = {"e1": E("e1"), "e2": E("e2", rel="0.85")}
-    strong = score_icp(_inp(evidence=ev2, conflicts=[{"criterion": "org_scale", "evidence_ids": ["e1", "e2"], "note": "x"}]))
+    strong = score_icp(_inp(evidence=ev2, conflicts=[{"criterion": "org_scale", "side_a": ["e1"], "side_b": ["e2"], "note": "x"}]))
     assert strong.decision == "needs_review"

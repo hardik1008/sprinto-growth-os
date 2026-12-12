@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-PROMPT_VERSION = "icp-v2"
+PROMPT_VERSION = "icp-v3"
 
 
 @dataclass(frozen=True)
@@ -117,7 +117,7 @@ class ScoringInput:
     careers_page_retrieved: bool
     competitor_evidence_ids: list[str] = field(default_factory=list)
     acquisition_evidence_ids: list[str] = field(default_factory=list)
-    conflicts: list[dict[str, Any]] = field(default_factory=list)  # {criterion, evidence_ids, note}
+    conflicts: list[dict[str, Any]] = field(default_factory=list)  # {criterion, side_a, side_b, note}
     suppressed: bool = False
     site_reachable: bool = True
     customer_list_configured: bool = False
@@ -158,11 +158,14 @@ def _resolve(ids: list[str], evidence: dict[str, EvidenceView]) -> list[Evidence
     return out
 
 
-# A competitor rejection needs the excerpt itself to name a compliance product area — "automation" of
-# something else (contracts, billing) is not Sprinto's market. Found by the calibration set (SpotDraft).
+# A competitor rejection needs the excerpt to say the company SELLS or AUTOMATES security compliance.
+# Holding a certificate ("we are SOC 2 compliant") or automating something else (contracts, billing) does not
+# count. Both false positives were found by the calibration set (SpotDraft; Hevo, Chargebee, Shopify).
+_FRAMEWORK = r"(?:soc\s?2|iso\s?27001|hipaa|gdpr|pci[\s-]?dss|security compliance|your compliance)"
 COMPLIANCE_PRODUCT = re.compile(
-    r"soc\s?2|iso\s?27001|compliance automation|automate[sd]? compliance|continuous compliance|"
-    r"\bgrc\b|governance,? risk|trust management|audit readiness|hipaa compliance|gdpr compliance",
+    r"compliance[\s-]automation|automat\w*\W+(?:\w+\W+){0,8}?" + _FRAMEWORK
+    + r"|continuous compliance|\bgrc\s+(?:platform|software|tool|solution)|trust management platform"
+    + r"|(?:get|become|achieve)\s+(?:\w+\s+){0,3}?(?:soc\s?2|iso\s?27001)\s+(?:compliant|certified|ready)\s+(?:in|fast|faster)",
     re.IGNORECASE,
 )
 CONFLICT_MIN_RELIABILITY = Decimal("0.75")
@@ -245,10 +248,12 @@ def score_icp(inp: ScoringInput) -> ScoringResult:
     # announcement is noise, not a conflict (found by the calibration set).
     conflicts = []
     for cf in inp.conflicts:
-        reliable = [e for e in _resolve(cf.get("evidence_ids", []), inp.evidence)
-                    if e.verbatim_verified and e.claim_type == "fact" and e.reliability >= CONFLICT_MIN_RELIABILITY]
-        if cf.get("criterion") in material and len(reliable) >= 2:
-            conflicts.append({**cf, "evidence_ids": [e.id for e in reliable]})
+        sides = []
+        for key in ("side_a", "side_b"):
+            sides.append([e for e in _resolve(cf.get(key, []), inp.evidence)
+                          if e.verbatim_verified and e.claim_type == "fact" and e.reliability >= CONFLICT_MIN_RELIABILITY])
+        if cf.get("criterion") in material and all(sides):
+            conflicts.append({**cf, "evidence_ids": [e.id for side in sides for e in side]})
     no_evidence = not inp.evidence
 
     gate("not_b2b", "reject", b2b_consumer_strong, "Strong evidence that the company is not B2B")

@@ -54,7 +54,15 @@ Each milestone ends with: full test run green, architecture review notes appende
 
 **Verified:** 85 backend tests — fetch policy (unsafe URLs, private DNS answers, redirect to a private host, robots.txt, content type, size cap), excerpt verification, confidence formula, every scoring rule and gate, the full pipeline with test-only fake adapters (fabricated excerpt rejected and ignored, weak snippet cannot score, injected instruction stays inside the untrusted block), honest failure on model error, unreachable-site gate, API queueing, duplicate-run prevention, queue-down 503, campaign research. Live, against the real internet with the real worker: rocketlane.com — 23 of 25 sources retrieved (homepage, trust centre, pricing, press, customer stories, Tavily results including its own press releases), then OpenAI rejected the key as expired and the run failed with that exact message; no score was produced.
 
-**Not yet verified:** a successful live LLM extraction and scoring run (no working key), and the calibration set results. Both run as soon as a valid key is connected.
+**Live calibration (OpenAI `gpt-5.4-mini` + Tavily, 10 real companies, `backend/evals`):** about 18k input / 5k output tokens and 4 Tavily searches per company; 30–40 s each. 85–95% of extracted excerpts were found verbatim in their sources.
+
+| Run | Scorer | Agreement | What it revealed |
+|---|---|---|---|
+| 1 | icp-v1 | 7/10 | SpotDraft (contract automation) rejected as a compliance competitor; 0.30 snippets counted as "conflicts" against official pages (Rocketlane, Hevo, Shopify sent to review) |
+| 2 | icp-v2 | 9/10 | Competitor gate still fired on companies that merely *hold* SOC 2 (Hevo, Chargebee, Shopify) — right decisions for the wrong reason |
+| 3 | icp-v3 | 7/10 | Gates now correct (only Vanta rejected as competitor). Misses are run-to-run variance: Zomato's site timed out (coverage 55% → 15%, so `insufficient_evidence`); Rocketlane 69.5 / 59.5 / 62.0 straddles the 65 line; Hevo 63.4 vs a hypothesis of review |
+
+Conclusions: (1) agreement is not the metric to optimise on ten labels written by us — Spyne's hypothesis was wrong (it already holds ISO 27001 and SOC 2); (2) decisions within ~±7 points of a band edge are not stable on a single scoring call; (3) unreachable sites legitimately reduce coverage. Next (M3): score each company 3× and take the median per criterion, show "near threshold" on the dossier, retry homepage fetches once after a timeout, and grow the labelled set with Growth-Lead judgements before claiming accuracy.
 
 **Known limitations carried forward:**
 * DNS rebinding between check and connect is mitigated in production only by an egress proxy that blocks private ranges (documented in the fetcher).

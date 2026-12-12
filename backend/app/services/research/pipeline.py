@@ -115,8 +115,9 @@ Rules:
 - Also report: evidence that the company itself sells security-compliance automation software (SOC 2 / ISO 27001 /
   GRC automation — a direct Sprinto competitor; contract, billing or HR automation is NOT), evidence of an acquisition
   or shutdown, and conflicts where RELIABLE evidence items (reliability ≥ 0.75) contradict each other on b2b_saas,
-  growth_stage or org_scale. A low-reliability snippet disagreeing with an official source is not a conflict:
-  prefer the official source.
+  growth_stage or org_scale — give the two opposing sides separately. A low-reliability snippet disagreeing with an
+  official source is not a conflict: prefer the official source. Holding a certification is NOT selling compliance
+  software.
 - Rationale: one or two plain sentences that reference evidence ids.
 """
 
@@ -153,7 +154,8 @@ class CriterionOut(BaseModel):
 
 class ConflictOut(BaseModel):
     criterion: str
-    evidence_ids: list[str]
+    side_a_evidence_ids: list[str]
+    side_b_evidence_ids: list[str]
     note: str
 
 
@@ -201,6 +203,7 @@ def _usage(ctx: _Ctx, provider: str, u: UsageInfo | None, ok: bool) -> None:
 
 
 def _norm_url(url: str) -> str:
+    """Comparable form of a URL: scheme, host without default port, path without trailing slash."""
     p = urlsplit(url)
     return f"{p.scheme}://{(p.hostname or '').lower()}{p.path.rstrip('/') or '/'}"
 
@@ -289,7 +292,9 @@ def _crawl(ctx: _Ctx) -> None:
     s = get_settings()
     candidates = [ctx.company.website_url, f"https://{ctx.company.domain}/", f"https://www.{ctx.company.domain}/"]
     home_content: PageContent | None = None
-    for url in dict.fromkeys(candidates):
+    for url in candidates:
+        if _norm_url(url) in ctx.fetched_urls:  # same page spelled differently (trailing slash, :443, ...)
+            continue
         doc, home_content = _store_fetch(ctx, url, origin="site_crawl")
         if home_content:
             break
@@ -530,8 +535,8 @@ def _score(ctx: _Ctx, items: list[CompanyEvidence]) -> IcpAssessment:
         careers_page_retrieved=ctx.careers_ok,
         competitor_evidence_ids=to_ids(out.competitor_evidence_ids),
         acquisition_evidence_ids=to_ids(out.acquisition_or_shutdown_evidence_ids),
-        conflicts=[{"criterion": c.criterion, "evidence_ids": to_ids(c.evidence_ids), "note": c.note[:300]}
-                   for c in out.conflicts],
+        conflicts=[{"criterion": c.criterion, "side_a": to_ids(c.side_a_evidence_ids),
+                    "side_b": to_ids(c.side_b_evidence_ids), "note": c.note[:300]} for c in out.conflicts],
         suppressed=suppressed,
         site_reachable=ctx.homepage_ok,
     ))

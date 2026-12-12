@@ -74,7 +74,7 @@ def main() -> None:
         rows.append((nd.domain, decision, float(a.total_score) if a else None, float(a.coverage) if a else None,
                      "/".join(item["expected"]), ok))
         print(f"{'✓' if ok else '✗'} {nd.domain:22} {decision:24} score={rows[-1][2]} coverage={rows[-1][3]} "
-              f"expected={rows[-1][4]}", flush=True)
+              f"expected={rows[-1][4]} gates={[g['key'] for g in (a.gates if a else []) if g['triggered']]}", flush=True)
     agree = sum(r[5] for r in rows)
     print(f"\nAgreement with hypotheses: {agree}/{len(rows)}")
 
