@@ -43,6 +43,23 @@ frontend/   Next.js 16 (App Router) + Tailwind 4 + TanStack Query
 docs/       design documents
 ```
 
+## Run it on your computer (one command)
+
+You need Python 3.12+, Node.js 22+ and Docker Desktop (for Postgres and Redis). On macOS or Linux:
+
+```bash
+git clone https://github.com/hardik1008/sprinto-growth-os.git && cd sprinto-growth-os && ./scripts/run-local.sh
+```
+
+The script:
+* starts Postgres and Redis in Docker, unless they are already running
+* installs everything
+* writes `backend/.env` with new secret keys
+* applies migrations
+* starts the API, worker, scheduler and web app, then opens http://localhost:3000
+
+Register there: the first account owns the workspace. The app starts empty. Ctrl+C stops it, and running the script again reuses everything. Logs are in `.local-logs/`. On Windows, run it from WSL.
+
 ## Local development
 
 Prerequisites: Python 3.12+, Node 22+, PostgreSQL 16, Redis 7.
