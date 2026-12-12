@@ -321,3 +321,82 @@ export interface SuppressionEntry {
   note: string | null;
   created_at: string;
 }
+
+export type ClaimKind = "positioning" | "product_claim" | "case_study";
+
+export interface ProductClaim {
+  id: string;
+  kind: ClaimKind;
+  title: string;
+  statement: string;
+  url: string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OutreachSettings {
+  sender_name: string;
+  sender_title: string;
+  sender_company: string;
+  signature: string;
+  opt_out_line: string;
+  meeting_minutes: number;
+  daily_send_limit: number;
+  follow_up_days: number[];
+  footer_preview?: string;
+}
+
+export type DraftStatus = "generating" | "needs_review" | "approved" | "rejected" | "sending" | "sent" | "send_failed" | "cancelled" | "failed";
+export type DraftKind = "first_touch" | "follow_up_1" | "follow_up_2";
+
+export interface HardFailure { code: string; detail: string }
+export interface QualityRow { key: string; label: string; max: number; score: number | null; method: "code" | "judge"; reason: string }
+
+export interface DraftVersion {
+  id: string;
+  version_no: number;
+  to_email: string | null;
+  to_name: string;
+  contact_id: string;
+  subject: string;
+  body_text: string;
+  content_sha256: string;
+  author: "agent" | "human";
+  claims: { text: string; refs: string[] }[];
+  quality_score: number | null;
+  quality_breakdown: QualityRow[];
+  hard_failures: HardFailure[];
+  model: string | null;
+  prompt_version: string | null;
+  note: string | null;
+  created_at: string;
+  approval: { approved_at: string; override_reason: string | null; approved_by: string | null } | null;
+}
+
+export interface DraftSummary {
+  id: string;
+  kind: DraftKind;
+  status: DraftStatus;
+  error: string | null;
+  rejected_reason: string | null;
+  created_at: string;
+  updated_at: string;
+  company: { id: string; domain: string; display_name: string | null };
+  contact: { id: string; full_name: string; title: string; email: string | null; email_status: EmailStatus };
+  intent_band: IntentBand | null;
+  current: { id: string; version_no: number; subject: string; quality_score: number | null; hard_failures: number } | null;
+  approval_valid: boolean;
+  approval_state: string;
+}
+
+export interface BriefHook { ref: string; evidence_id: string; claim: string; excerpt: string; tags: string[]; published_at: string | null; source_url: string | null }
+
+export interface DraftDetail extends Omit<DraftSummary, "contact"> {
+  brief: { company?: string; angle?: string; top_trigger?: string | null; hooks?: BriefHook[] };
+  versions: DraftVersion[];
+  recipient_gate: { verdict: "ok" | "override" | "blocked"; reason: string };
+  contact: { id: string; full_name: string; title: string; email: string | null; email_status: EmailStatus; score: number };
+  alternatives: { id: string; full_name: string; title: string; email: string | null; email_status: EmailStatus; rank: ContactRank }[];
+  run: { id: string; status: string; error: string | null } | null;
+}

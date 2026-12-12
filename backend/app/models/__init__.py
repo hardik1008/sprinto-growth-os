@@ -463,3 +463,105 @@ class ContactVerification(IdMixin, Base):
     checks: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     error: Mapped[str | None] = mapped_column(Text)
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+# ---------------------------------------------------------------- drafting & approval (Milestone 4)
+class ClaimKind(str, enum.Enum):
+    positioning = "positioning"  # one-line statements of what Sprinto does
+    product_claim = "product_claim"  # specific, checkable product statements
+    case_study = "case_study"  # customer stories Sprinto names publicly
+
+
+class ProductClaim(IdMixin, TimestampMixin, Base):
+    """Approved Sprinto statements (docs/07 §4). Seeded empty: only an admin enters them; drafts may cite only these."""
+
+    __tablename__ = "product_claims"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[ClaimKind] = mapped_column(_enum(ClaimKind, "claim_kind"), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    statement: Mapped[str] = mapped_column(Text, nullable=False)  # not `text`: that would shadow sqlalchemy.text here
+    url: Mapped[str | None] = mapped_column(String(1000))
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class DraftKind(str, enum.Enum):
+    first_touch = "first_touch"
+    follow_up_1 = "follow_up_1"
+    follow_up_2 = "follow_up_2"
+
+
+class DraftStatus(str, enum.Enum):
+    generating = "generating"
+    needs_review = "needs_review"  # quality gate passed or failed — a person decides
+    approved = "approved"
+    rejected = "rejected"
+    sending = "sending"
+    sent = "sent"
+    send_failed = "send_failed"
+    cancelled = "cancelled"
+    failed = "failed"  # generation failed (model error); nothing to review
+
+
+class EmailDraft(IdMixin, TimestampMixin, Base):
+    __tablename__ = "email_drafts"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    contact_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("contacts.id", ondelete="CASCADE"))
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("campaigns.id", ondelete="SET NULL"))
+    thread_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))  # set for follow-ups (M5)
+    kind: Mapped[DraftKind] = mapped_column(_enum(DraftKind, "draft_kind"), nullable=False)
+    status: Mapped[DraftStatus] = mapped_column(_enum(DraftStatus, "draft_status"), nullable=False)
+    current_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    # Personalisation brief (Agent 8): hooks the draft may use, each tied to evidence ids.
+    brief: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_runs.id", ondelete="SET NULL"))
+    rejected_reason: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    __table_args__ = (Index("ix_email_drafts_ws_status", "workspace_id", "status"),)
+
+
+class DraftVersion(IdMixin, Base):
+    """Immutable: a database trigger refuses UPDATE. Every edit, regeneration or recipient change is a new row."""
+
+    __tablename__ = "draft_versions"
+    draft_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("email_drafts.id", ondelete="CASCADE"), index=True)
+    version_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    contact_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("contacts.id", ondelete="CASCADE"))
+    to_email: Mapped[str | None] = mapped_column(String(320))
+    to_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    subject: Mapped[str] = mapped_column(String(300), nullable=False)
+    body_text: Mapped[str] = mapped_column(Text, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    author: Mapped[str] = mapped_column(String(10), nullable=False)  # agent | human
+    claims: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    quality_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 1))
+    quality_breakdown: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    hard_failures: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    model: Mapped[str | None] = mapped_column(String(120))
+    prompt_version: Mapped[str | None] = mapped_column(String(40))
+    note: Mapped[str | None] = mapped_column(Text)  # e.g. regeneration instruction or edit reason
+    learning_rule_ids: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    parent_version_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("draft_versions.id", ondelete="SET NULL"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("draft_id", "version_no"),)
+
+
+class Approval(IdMixin, Base):
+    """Approval of one exact draft version, bound to its content hash."""
+
+    __tablename__ = "approvals"
+    draft_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draft_versions.id", ondelete="CASCADE"))
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    override_reason: Mapped[str | None] = mapped_column(Text)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoke_reason: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (Index("uq_approvals_active", "draft_version_id", unique=True,
+                            postgresql_where=text("revoked_at IS NULL")),)

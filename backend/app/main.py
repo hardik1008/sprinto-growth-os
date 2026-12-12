@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api.routers import activity, auth, campaigns, companies, contacts, integrations, workspace
+from app.api.routers import activity, auth, campaigns, companies, contacts, drafts, integrations, workspace
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.security import CSRF_HEADER, CSRF_VALUE
@@ -37,7 +37,7 @@ def create_app() -> FastAPI:
         log.exception("unhandled error", extra={"context": {"path": request.url.path}})
         return JSONResponse({"detail": "Internal server error. The error has been logged."}, status_code=500)
 
-    for r in (auth, campaigns, companies, contacts, integrations, workspace, activity):
+    for r in (auth, campaigns, companies, contacts, drafts, integrations, workspace, activity):
         app.include_router(r.router, prefix="/api")
 
     @app.get("/api/health", tags=["meta"])

@@ -113,6 +113,33 @@ def enqueue_people(run_id: uuid.UUID) -> None:
         raise JobQueueUnavailable(str(exc)) from exc
 
 
+@celery_app.task(name="drafting.generate")
+def draft_task(run_id: str) -> None:
+    from app.services.drafting.agent import run_drafting
+    from app.services.learning import active_rule_texts
+
+    db = get_sessionmaker()()
+    try:
+        run = db.get(AgentRun, uuid.UUID(run_id))
+        if run is None:
+            return
+        llm = get_llm(db, run.workspace_id)
+        if llm is None:
+            RunRecorder.resume(db, run).fail("No language model is connected. Configure one on the Integrations page.")
+            db.commit()
+            return
+        run_drafting(db, run.id, llm, rules=active_rule_texts(db, run.workspace_id))
+    finally:
+        db.close()
+
+
+def enqueue_draft(run_id: uuid.UUID) -> None:
+    try:
+        draft_task.apply_async(args=[str(run_id)], retry=False)
+    except OperationalError as exc:
+        raise JobQueueUnavailable(str(exc)) from exc
+
+
 def enqueue_research(run_id: uuid.UUID) -> None:
     try:
         research_company_task.apply_async(args=[str(run_id)], retry=False)

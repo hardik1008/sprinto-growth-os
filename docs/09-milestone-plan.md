@@ -106,3 +106,17 @@ Every company now reaches the same decision on repeat runs (in M2, Rocketlane ga
 * Email discovery was not exercised live, because no Hunter or Apollo key is connected. Adapters follow the providers' documented APIs and are covered by fake-provider tests.
 * No MX/DNS check of our own: the sandbox has no DNS and providers already report MX/SMTP results.
 
+
+## Milestone 4 review notes (completed)
+
+**Built:**
+* **Approved claims** (`product_claims`): seeded empty. Drafting is refused until an admin enters at least one Sprinto statement and a sender name (Settings → Outreach / Approved claims). Drafts may describe Sprinto only with these statements.
+* **Agent 8, personalisation brief** (`drafting/agent.py::build_brief`): built in code, not by the model. It takes up to six verified, company-specific facts (confidence ≥ 0.5), puts the intent trigger's evidence first, and adds a role angle. With no usable evidence no draft is written, because a generic email would miss the bar.
+* **Agent 9, drafting**: the model writes subject, greeting and message, listing every claim with its E#/P# source. A separate judge call picks rubric anchors. Code scores the rest (`drafting/quality.py`): grounding, numbers, clichés, hype, fake personalisation, compliance assumptions, near-duplicates across the campaign, length, a single CTA, greeting name. Below 90 or with a hard failure it retries up to twice with the failures as feedback, then hands the draft to a person with everything shown. Every attempt is an immutable `draft_versions` row (DB trigger).
+* **Agent 10, human review**: Review Studio queue and detail page with versions, quality breakdown, hard failures, claims with sources, brief with quoted evidence, and recipient check. A person can approve, edit, regenerate with an instruction, change recipient, reject or revoke. An approval binds to the version's sha256 of `{to, subject, body}`. Any edit, regeneration or recipient change creates a new version, so the old approval no longer matches. Approving hard failures or an unverified (catch-all/risky/unknown) address needs a written reason. Invalid, suppressed or missing addresses cannot be approved. Concurrency: `base_version_id` checks and row locks.
+
+**Verified:** 159 backend tests. Live (OpenAI + Tavily, eval DB, the case brief's own one-line product description as the only approved statement): SpotDraft → three attempts, quality 76.8 → 87 → 93. The judge and code caught unsupported claims in v1 and v2, and v3 passed. The live run found one bug, now fixed: a contact with no address yet was flagged `wrong_recipient` on every attempt, which wasted the retries. A missing address is now left to the recipient gate.
+
+**Known limitations:**
+* Spyne produced no decision-maker on this run (it found two on the previous one), so no draft. People extraction still varies between runs on sites that serve another language.
+* Problem relevance often lands on "plausible link" (8/15) when the evidence is product work rather than a stated compliance need. That is a fair score, not a bug.

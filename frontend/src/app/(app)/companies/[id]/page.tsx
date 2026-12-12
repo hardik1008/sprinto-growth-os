@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, ExternalLink, FileSearch, Gauge, Globe, Loader2, Microscope, Search,
+  AlertTriangle, ArrowLeft, Pencil, CheckCircle2, ExternalLink, FileSearch, Gauge, Globe, Loader2, Microscope, Search,
   ShieldAlert, Target, Users, X, XCircle,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -249,6 +249,11 @@ export default function CompanyDossierPage() {
     queryFn: () => api<CompanyDetail>(`/companies/${id}`),
     refetchInterval: (query) => (query.state.data?.active_run || query.state.data?.active_people_run ? 2500 : false),
   });
+  const router = useRouter();
+  const draft = useMutation({
+    mutationFn: () => api<{ draft_id: string; created: boolean }>(`/companies/${id}/drafts`, { method: "POST" }),
+    onSuccess: (r) => router.push(`/review/${r.draft_id}`),
+  });
   const discover = useMutation({
     mutationFn: () => api(`/companies/${id}/contacts/discover`, { method: "POST" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["company", id] }),
@@ -327,6 +332,10 @@ export default function CompanyDossierPage() {
                     {primary.email && <span className="font-mono text-[12px] text-ink-2">{primary.email}</span>}
                     <EmailBadge c={primary} />
                   </div>
+                  {canOperate && (
+                    <Button size="sm" className="mt-4" onClick={() => draft.mutate()} loading={draft.isPending}><Pencil className="size-3.5" />Draft email</Button>
+                  )}
+                  {draft.error && <p className="mt-2 text-[12px] text-red-600">{draft.error.message}{draft.error.message.includes("Settings") && <> <Link href="/settings" className="underline">Open Settings</Link></>}</p>}
                 </>
               ) : (
                 <>

@@ -1,4 +1,4 @@
-# 10 — API Reference (Milestones 1–2)
+# 10 — API Reference
 
 Base path `/api`. Interactive OpenAPI docs at `/api/docs` when `APP_ENV` ≠ `production`.
 
@@ -31,6 +31,18 @@ Conventions
 | GET | `/contacts/{id}` | member | Contact with score breakdown, sources, and every finder/verifier call |
 | POST | `/contacts/{id}/find-email` | operator | Run the connected finder chain + verifier for this contact; `409` if none connected or contact rejected |
 | POST | `/contacts/{id}/make-primary` | operator | `{reason}`; human override, audited; refused for departed or unidentified people |
+| GET/POST | `/claims` | member / owner/admin | Approved Sprinto statements (`{kind, title, statement, url}`); none are seeded |
+| PUT | `/claims/{id}` | owner/admin | Edit or deactivate a statement |
+| GET/PUT | `/workspace/outreach` | member / owner/admin | Sender name/title/company, signature, opt-out line, meeting length, daily send limit, follow-up days; returns `footer_preview` |
+| POST | `/companies/{id}/drafts` | operator | Start a first-touch draft for the primary contact → `202 {draft_id, created}`; `409` if no LLM, no sender name, no approved statement, no primary contact, or no usable evidence |
+| POST | `/campaigns/{id}/drafts` | operator | Same for every company in the campaign → `{created, existing, skipped: [{domain, reason}]}` |
+| GET | `/drafts?status=` | member | Review queue: needs review first, then by intent band; `counts` per status |
+| GET | `/drafts/{id}` | member | Draft with brief, every version (quality breakdown, hard failures, claims, hash, approval), recipient gate, approval state, alternative contacts |
+| POST | `/drafts/{id}/edit` | operator | `{base_version_id, subject, body_text, note}` → new human version, re-evaluated; `409` if `base_version_id` is stale |
+| POST | `/drafts/{id}/approve` | operator | `{version_id, override_reason?}`; binds to the version's sha256; reason (≥ 10 chars) required for hard failures or an unverified address; blocked for invalid/suppressed/missing addresses |
+| POST | `/drafts/{id}/revoke` · `/reject` | operator | `{reason}` |
+| POST | `/drafts/{id}/regenerate` | operator | `{instruction?}` → `202 {run_id}`; any approval stops counting |
+| POST | `/drafts/{id}/recipient` | operator | `{base_version_id, contact_id}` → new version addressed to another current contact of the company |
 | GET | `/integrations` | member | Provider catalogue + workspace status (secrets masked) |
 | PUT | `/integrations/{key}` | owner/admin | `{values: {field: value}}`; empty secret keeps the stored one |
 | POST | `/integrations/{key}/test` | owner/admin | Performs a real provider call; records usage; returns `{ok, message, details, latency_ms}` |

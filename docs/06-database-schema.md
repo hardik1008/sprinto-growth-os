@@ -31,9 +31,10 @@ Legend: **PK**, FK →, U = unique, IX = index. ✅ = created in Milestone 1 mig
 ## Drafting & approval
 | Table | Key columns | Constraints |
 |---|---|---|
-| M4 `email_drafts` | workspace_id →, company_id →, contact_id →, campaign_id →, kind enum(first_touch, follow_up_1, follow_up_2), status, current_version_id → | |
-| M4 `draft_versions` | draft_id →, version_no, subject, body_text, to_email, from_integration_id →, content_sha256, author enum(agent, human), quality_score, quality_breakdown JSONB, hard_failures JSONB, claims JSONB, learning_rule_versions uuid[], parent_version_id → | U(draft_id, version_no); **immutable** (no UPDATE grants in app role; enforced by service layer + trigger) |
-| M4 `approvals` | draft_version_id →, content_sha256, approved_by →, approved_at, revoked_at, revoke_reason | U(draft_version_id) where revoked_at is null |
+| ✅ `product_claims` | workspace_id →, kind enum(positioning, product_claim, case_study), title, statement, url, active, created_by → | Seeded **empty**: only an admin adds statements; drafts cite only these |
+| ✅ `email_drafts` | workspace_id →, company_id →, contact_id →, campaign_id →, thread_id (M5), kind enum(first_touch, follow_up_1, follow_up_2), status enum(generating, needs_review, approved, rejected, failed, sent), brief JSONB (the deterministic personalisation brief, Agent 8), current_version_id →, run_id →, rejected_reason, error, created_by → | |
+| ✅ `draft_versions` | draft_id →, version_no, contact_id →, to_email, to_name, subject, body_text, content_sha256, author enum(agent, human), claims JSONB (statement + E/P refs), quality_score, quality_breakdown JSONB, hard_failures JSONB, model, prompt_version, note, learning_rule_ids uuid[], parent_version_id →, created_by → | U(draft_id, version_no); **immutable**: `BEFORE UPDATE` trigger raises |
+| ✅ `approvals` | draft_version_id →, content_sha256, approved_by →, approved_at, override_reason, revoked_at, revoke_reason (who revoked is in the audit log) | U(draft_version_id) where revoked_at is null; validity = hash of the current version equals the approved hash |
 
 ## Communication
 | Table | Key columns | Constraints |
