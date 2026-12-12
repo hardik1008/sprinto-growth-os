@@ -20,14 +20,13 @@ Legend: **PK**, FK →, U = unique, IX = index. ✅ = created in Milestone 1 mig
 | ✅ `research_documents` | company_id →, run_id →, url, final_url, title, source_category, reliability, origin (site_crawl/search), search_query, http_status, fetch_method (http/search_snippet), published_at, retrieved_at, content_sha256, body_text, error | U(run_id, content_sha256) where hash not null (ADR-0018) |
 | ✅ `company_evidence` | company_id →, run_id →, document_id →, claim, excerpt, claim_type(fact/inference), source_category, reliability numeric(3,2), freshness_days, published_at, retrieved_at, confidence, verbatim_verified bool, conflict_group, duplicate_of →, criterion_tags text[] | IX(company_id) |
 | ✅ `icp_assessments` | company_id →, version, total_score, known_max, coverage, criteria JSONB (per criterion: score, max, anchor, status known/unknown, evidence_ids), gates JSONB, decision enum(qualified, needs_review, not_qualified, insufficient_evidence), model, prompt_version, run_id →, samples JSONB (independent scoring samples), flags JSONB (split_decision, near_threshold, partial_samples) | U(company_id, version) |
-| M3 `intent_assessments` | company_id →, version, total_score, decision, run_id → | U(company_id, version) |
-| M3 `buying_signals` | intent_assessment_id →, signal_type, score, max_score, evidence_ids uuid[], freshness_days, observed_at | |
+| ✅ `intent_assessments` | company_id →, run_id →, version, total_score, known_max, coverage, signals JSONB (per signal: score, max, anchor, status, evidence_ids, rationale — replaces the planned `buying_signals` table: signals are always read with their assessment), band (high/medium/low/unknown), top_trigger, model, prompt_version | U(company_id, version) |
 
 ## Contacts
 | Table | Key columns | Constraints |
 |---|---|---|
-| M3 `contacts` | workspace_id →, company_id →, full_name, title, seniority, department, source_document_id → / source_provider, linkedin_url (public only), score, score_breakdown JSONB, rank enum(primary, alternative, rejected), email, email_status enum(verified, risky, catch_all, unknown, invalid, suppressed) | U(company_id, lower(full_name)); U(workspace_id, lower(email)) where email not null |
-| M3 `contact_verifications` | contact_id →, provider, raw_status, mapped_status, checks JSONB (mx, smtp, catch_all), checked_at, cost | |
+| ✅ `contacts` | workspace_id →, company_id →, run_id →, full_name, title, role_category, seniority, sources JSONB (document, url, category, reliability, verbatim excerpt, dates), linkedin_url (public, only if in a source), score, score_breakdown JSONB, rank enum(primary, alternative, rejected), rank_reason, is_current (re-runs keep history), email, email_status enum(not_searched, not_found, verified, risky, catch_all, unknown, invalid, suppressed), email_source, email_checked_at, selected_by → | U(workspace_id, lower(email)) where email not null and current |
+| ✅ `contact_verifications` | contact_id →, provider, operation (find/verify), email, raw_status, mapped_status, checks JSONB (provider summary, no raw payload), error, checked_at | |
 
 ## Drafting & approval
 | Table | Key columns | Constraints |

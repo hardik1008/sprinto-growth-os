@@ -10,7 +10,7 @@ An evidence-driven AI sales-intelligence and outbound platform for Sprinto's Gro
 |---|---|
 | **M1 Foundation**: auth and RBAC, database and migrations, campaign intake (paste/CSV/XLSX), provider framework with encrypted credentials and real health checks, audit trail and agent-run timelines, Command Centre, the 12-section UI with honest empty states | ✅ Done |
 | **M2 Research, evidence and ICP qualification**: Celery + Redis jobs, SSRF-safe crawler (robots.txt, redirects re-checked, size caps), Tavily/SearXNG search, OpenAI-compatible and Anthropic LLM adapters, claim extraction with verbatim excerpt verification, deterministic ICP scoring with gates, evidence dossier UI | ✅ Done: backend tests pass; live calibration on 10 real companies (results and known variance in docs/09) |
-| M3 Scoring stability (median of 3 samples, split/near-threshold flags, homepage retry), then buying intent, decision-makers, email verification | In progress: stability done (111 backend tests, live repeat check in docs/09) |
+| **M3 Intent, people, emails**: median-of-3 ICP scoring with split/near-threshold flags, homepage retry, buying intent, decision-maker discovery and deterministic contact scoring, Hunter/Apollo email finding and verification, Decision Makers page | ✅ Done: 139 backend tests; live checks in docs/09 |
 | M4 Drafting, quality evaluation, approval | Planned |
 | M5 Gmail, reply intelligence, follow-ups | Planned |
 | M6 Google Calendar, CRM, meeting booking | Planned |

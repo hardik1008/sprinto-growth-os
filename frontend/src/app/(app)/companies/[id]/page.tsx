@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorState, Skeleton } from "@/components/ui/states";
 import { CompanyStatusBadge, RunStatusBadge } from "@/components/ui/status";
 import { DecisionBadge, flagMeta } from "@/components/features/icp";
+import { ContactRow, EmailBadge, IntentCard } from "@/components/features/contacts";
 
 const TAG_LABELS: Record<string, string> = {
   b2b_saas: "B2B model", growth_stage: "Stage", compliance_urgency: "Compliance", enterprise_exposure: "Enterprise",
@@ -246,13 +247,20 @@ export default function CompanyDossierPage() {
   const q = useQuery({
     queryKey: ["company", id],
     queryFn: () => api<CompanyDetail>(`/companies/${id}`),
-    refetchInterval: (query) => (query.state.data?.active_run ? 2500 : false),
+    refetchInterval: (query) => (query.state.data?.active_run || query.state.data?.active_people_run ? 2500 : false),
+  });
+  const discover = useMutation({
+    mutationFn: () => api(`/companies/${id}/contacts/discover`, { method: "POST" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["company", id] }),
   });
   const research = useMutation({
     mutationFn: () => api(`/companies/${id}/research`, { method: "POST" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["company", id] }),
   });
   const lastRun = useMemo(() => q.data?.runs.find((r) => r.agent === "company_research"), [q.data]);
+  const lastPeopleRun = useMemo(() => q.data?.runs.find((r) => r.agent === "decision_makers"), [q.data]);
+  const primary = q.data?.contacts.find((c) => c.rank === "primary");
+  const canOperate = can.operate(session.data?.role);
 
   return (
     <>
@@ -301,16 +309,62 @@ export default function CompanyDossierPage() {
             {q.data.icp_assessment ? <IcpScoreCard a={q.data.icp_assessment} /> : (
               <ScorePlaceholder icon={<Target />} title="ICP fit" max={100}>Not assessed. A score appears only after research has collected evidence; unknown criteria are never counted as zero.</ScorePlaceholder>
             )}
-            <ScorePlaceholder icon={<Gauge />} title="Buying intent" max={100}>Buying-intent scoring is the next stage (Milestone 3). Nothing is estimated in the meantime.</ScorePlaceholder>
+            {q.data.intent_assessment ? (
+              <Card className="p-5">
+                <div className="mb-4 flex items-center gap-2 text-[13px] font-medium text-muted"><Gauge className="size-4" />Buying intent</div>
+                <IntentCard a={q.data.intent_assessment} />
+              </Card>
+            ) : (
+              <ScorePlaceholder icon={<Gauge />} title="Buying intent" max={100}>Not assessed. Intent is scored from the same evidence during research; nothing is estimated without it.</ScorePlaceholder>
+            )}
             <Card className="p-5">
               <div className="flex items-center gap-2 text-[13px] font-medium text-muted"><Users className="size-4" />Decision-maker</div>
-              <p className="mt-4 font-display text-xl text-line-strong">Not identified</p>
-              <p className="mt-3 text-[12px] leading-relaxed text-muted">People are only ever taken from a cited public source or a connected provider — never inferred.</p>
+              {primary ? (
+                <>
+                  <p className="mt-4 font-display text-xl text-ink">{primary.full_name}</p>
+                  <p className="mt-1 text-[13px] text-muted">{primary.title}</p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {primary.email && <span className="font-mono text-[12px] text-ink-2">{primary.email}</span>}
+                    <EmailBadge c={primary} />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="mt-4 font-display text-xl text-line-strong">{q.data.status === "contact_not_found" ? "None found" : "Not identified"}</p>
+                  <p className="mt-3 text-[12px] leading-relaxed text-muted">People are only ever taken from a cited public source or a connected provider — never inferred.</p>
+                </>
+              )}
             </Card>
           </div>
 
           <div className="mt-6 grid gap-6 lg:grid-cols-3">
             <div className="space-y-6 lg:col-span-2">
+              {q.data.icp_assessment && (
+                <Card>
+                  <CardHeader title="Decision-makers"
+                    description="Found on cited sources and scored in code on problem ownership, authority, seniority, stage fit, current employment and identity."
+                    action={canOperate && q.data.status !== "disqualified" ? (
+                      <Button size="sm" variant="secondary" onClick={() => discover.mutate()} loading={discover.isPending} disabled={!!q.data.active_people_run}>
+                        <Users className="size-3.5" />{q.data.contacts.length ? "Search again" : "Find decision-makers"}
+                      </Button>
+                    ) : undefined} />
+                  {discover.error && <p className="mx-5 mb-3 text-[12px] text-red-600">{discover.error.message}</p>}
+                  {q.data.active_people_run ? (
+                    <p className="flex items-center gap-2 px-5 pb-5 text-[13px] text-blue-600"><Loader2 className="size-4 animate-spin" />Looking for decision-makers — reading leadership pages and checking every quote.</p>
+                  ) : lastPeopleRun?.status === "failed" ? (
+                    <p className="px-5 pb-5 text-[13px] text-red-700">Last search failed: {lastPeopleRun.error}</p>
+                  ) : null}
+                  {q.data.contacts.length > 0 ? (
+                    <ul className="divide-y divide-line border-t border-line">
+                      {q.data.contacts.map((c) => <ContactRow key={c.id} c={c} canOperate={canOperate} invalidate={() => qc.invalidateQueries({ queryKey: ["company", id] })} />)}
+                    </ul>
+                  ) : !q.data.active_people_run && (
+                    <p className="px-5 pb-5 text-[13px] text-muted">
+                      {q.data.status === "contact_not_found" ? "No one with enough evidence was found. Nobody is guessed." : "Not searched yet. Qualified and needs-review companies are searched automatically after research."}
+                    </p>
+                  )}
+                </Card>
+              )}
               {q.data.icp_assessment && (
                 <>
                   <Card>

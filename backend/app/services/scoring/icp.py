@@ -79,7 +79,8 @@ ICP_CRITERIA: tuple[Criterion, ...] = (
 )
 CRITERIA_BY_KEY = {c.key: c for c in ICP_CRITERIA}
 GATE_TAGS = ("competitor_signal", "acquisition_or_shutdown")
-ALL_TAGS = tuple(c.key for c in ICP_CRITERIA) + GATE_TAGS
+INTENT_TAGS = ("audit_timeline", "international_expansion")  # used by the buying-intent rubric
+ALL_TAGS = tuple(c.key for c in ICP_CRITERIA) + GATE_TAGS + INTENT_TAGS
 assert sum(c.max for c in ICP_CRITERIA) == 100
 
 STALE_FACTOR = Decimal("0.5")
@@ -176,18 +177,21 @@ def _strong(ids: list[str], evidence: dict[str, EvidenceView]) -> list[EvidenceV
             if e.verbatim_verified and e.claim_type == "fact" and e.reliability >= HARD_GATE_RELIABILITY]
 
 
-def score_icp(inp: ScoringInput) -> ScoringResult:
-    by_criterion = {j.criterion: j for j in inp.judgements if j.criterion in CRITERIA_BY_KEY}
+def score_criteria(criteria: tuple[Criterion, ...], judgements: list[Judgement], evidence: dict[str, EvidenceView],
+                   careers_page_retrieved: bool) -> tuple[list[dict[str, Any]], Decimal, int]:
+    """Turn the model's anchor proposals into points. Shared by the ICP and buying-intent rubrics.
+    Returns (rows, total, known_max); `best_reliability` is kept on each known row for gates."""
+    keys = {c.key for c in criteria}
+    by_criterion = {j.criterion: j for j in judgements if j.criterion in keys}
     rows: list[dict[str, Any]] = []
     total = Decimal(0)
     known_max = 0
-    b2b_consumer_strong = False
-
-    for c in ICP_CRITERIA:
+    for c in criteria:
         j = by_criterion.get(c.key)
         row: dict[str, Any] = {"key": c.key, "label": c.label, "max": c.max, "score": None, "status": "unknown",
                                "anchor_id": None, "anchor_label": None, "evidence_ids": [], "rationale": None,
-                               "evidence_factor": None, "note": None}
+                               "evidence_factor": None, "note": None, "anchor_points": None,
+                               "best_reliability": None}
         rows.append(row)
         if j is None or not j.anchor_id:
             row["note"] = "No qualifying evidence found"
@@ -198,14 +202,14 @@ def score_icp(inp: ScoringInput) -> ScoringResult:
         if anchor is None:
             row["note"] = f"Model proposed an unknown anchor '{j.anchor_id}' — ignored"
             continue
-        cited = _resolve(j.evidence_ids, inp.evidence)
+        cited = _resolve(j.evidence_ids, evidence)
         row["evidence_ids"] = [e.id for e in cited]
 
-        # "None visible" for security hiring is a known zero only if a careers page was actually read.
-        if c.key == "security_hiring" and anchor.id == "none_visible":
-            if inp.careers_page_retrieved:
+        # "None visible" for hiring is a known zero only if a careers page was actually read.
+        if anchor.id == "none_visible":
+            if careers_page_retrieved:
                 row.update(status="known", score=Decimal(0), anchor_id=anchor.id, anchor_label=anchor.label,
-                           evidence_factor=Decimal(1))
+                           evidence_factor=Decimal(1), anchor_points=0)
                 known_max += c.max
             else:
                 row["note"] = "Careers page not retrieved — absence of hiring cannot be established"
@@ -225,16 +229,29 @@ def score_icp(inp: ScoringInput) -> ScoringResult:
             row["note"] = f"Best evidence reliability {best_rel} is below the {c.min_reliability} minimum"
             continue
         score = _q(Decimal(anchor.points) * factor)
-        row.update(status="known", score=score, anchor_id=anchor.id, anchor_label=anchor.label, evidence_factor=factor)
+        row.update(status="known", score=score, anchor_id=anchor.id, anchor_label=anchor.label, evidence_factor=factor,
+                   anchor_points=anchor.points, best_reliability=best_rel)
         if factor < 1 and any(e.freshness_days is not None and e.freshness_days > c.freshness_days for e in verified):
             row["note"] = "Evidence older than the freshness window — down-weighted"
         total += score
         known_max += c.max
-        if c.key == "b2b_saas" and anchor.points == 0 and best_rel >= HARD_GATE_RELIABILITY:
-            b2b_consumer_strong = True
+    return rows, _q(total), known_max
+
+
+def _jsonable(rows: list[dict[str, Any]]) -> None:
+    for r in rows:
+        for k in ("score", "evidence_factor", "best_reliability"):
+            if isinstance(r.get(k), Decimal):
+                r[k] = float(r[k])
+
+
+def score_icp(inp: ScoringInput) -> ScoringResult:
+    rows, total, known_max = score_criteria(ICP_CRITERIA, inp.judgements, inp.evidence, inp.careers_page_retrieved)
+    b2b = next(r for r in rows if r["key"] == "b2b_saas")
+    b2b_consumer_strong = (b2b["status"] == "known" and b2b["anchor_points"] == 0
+                           and b2b["best_reliability"] is not None and b2b["best_reliability"] >= HARD_GATE_RELIABILITY)
 
     coverage = (Decimal(known_max) / Decimal(100)).quantize(Decimal("0.001"))
-    total = _q(total)
     gates: list[dict[str, Any]] = []
 
     def gate(key: str, kind: str, triggered: bool, detail: str, evidence_ids: list[str] | None = None) -> None:
@@ -284,10 +301,7 @@ def score_icp(inp: ScoringInput) -> ScoringResult:
     else:
         decision = "not_qualified"
 
-    for r in rows:  # JSON-friendly
-        for k in ("score", "evidence_factor"):
-            if isinstance(r[k], Decimal):
-                r[k] = float(r[k])
+    _jsonable(rows)
     return ScoringResult(total=total, known_max=known_max, coverage=coverage, criteria=rows, gates=gates,
                          decision=decision)
 

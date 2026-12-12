@@ -24,8 +24,13 @@ Conventions
 | PATCH | `/campaigns/{id}` | operator | `{status}` |
 | POST | `/campaigns/{id}/research` | operator | `{scope: pending\|all}` → `{queued, already_running, considered}`; `409` with the reason if no usable LLM; `503` if the job queue is down |
 | GET | `/companies?q=&status=&limit=&offset=` | member | Company list with latest ICP summary `{score, decision, coverage, version}` |
-| GET | `/companies/{id}` | member | Dossier: campaigns, runs, `active_run`, latest `icp_assessment` (criteria, gates, model, prompt version), its `evidence`, `documents` of the latest finished run |
+| GET | `/companies/{id}` | member | Dossier: campaigns, runs, `active_run`, latest `icp_assessment` (criteria, gates, samples, flags, model, prompt version), `intent_assessment` (signals, band, top trigger), its `evidence`, `documents` of the latest finished run, current `contacts`, `active_people_run` |
 | POST | `/companies/{id}/research` | operator | Queue research → `202 {run, created}`; an active run is returned instead of starting a second |
+| POST | `/companies/{id}/contacts/discover` | operator | Queue decision-maker discovery → `202 {run, created}`; `409` if not researched, disqualified, or no LLM |
+| GET | `/contacts?rank=&email_status=` | member | Current contacts across companies with `counts` per rank |
+| GET | `/contacts/{id}` | member | Contact with score breakdown, sources, and every finder/verifier call |
+| POST | `/contacts/{id}/find-email` | operator | Run the connected finder chain + verifier for this contact; `409` if none connected or contact rejected |
+| POST | `/contacts/{id}/make-primary` | operator | `{reason}`; human override, audited; refused for departed or unidentified people |
 | GET | `/integrations` | member | Provider catalogue + workspace status (secrets masked) |
 | PUT | `/integrations/{key}` | owner/admin | `{values: {field: value}}`; empty secret keeps the stored one |
 | POST | `/integrations/{key}/test` | owner/admin | Performs a real provider call; records usage; returns `{ok, message, details, latency_ms}` |

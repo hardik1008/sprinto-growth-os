@@ -111,7 +111,9 @@ class Fetcher:
         self.proxy_configured = proxy_configured
         self.client = httpx.Client(
             follow_redirects=False, timeout=TIMEOUT, transport=transport,
-            headers={"User-Agent": self.user_agent, "Accept": "text/html,application/xhtml+xml;q=0.9,text/plain;q=0.8"},
+            # English first: some sites pick a language by geolocation, which garbles titles and dates.
+            headers={"User-Agent": self.user_agent, "Accept": "text/html,application/xhtml+xml;q=0.9,text/plain;q=0.8",
+                     "Accept-Language": "en-US,en;q=0.9"},
         )
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
 

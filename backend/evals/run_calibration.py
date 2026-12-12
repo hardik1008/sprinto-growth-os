@@ -28,7 +28,8 @@ from sqlalchemy import select  # noqa: E402
 from app.db.session import get_sessionmaker  # noqa: E402
 from app.integrations.providers.llm import LLM_ADAPTERS  # noqa: E402
 from app.integrations.providers.search import TavilySearch  # noqa: E402
-from app.models import AgentRun, Company, IcpAssessment, RunStatus, Workspace  # noqa: E402
+from app.services.people.discovery import AGENT as PEOPLE_AGENT, PeopleDeps, run_people_discovery
+from app.models import Contact, IntentAssessment, AgentRun, Company, IcpAssessment, RunStatus, Workspace  # noqa: E402
 from app.services.domains import normalize_website  # noqa: E402
 from app.services.research.fetcher import Fetcher  # noqa: E402
 from app.services.research.pipeline import AGENT, ResearchDeps, run_company_research  # noqa: E402
@@ -38,6 +39,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--only", default="", help="comma-separated domains to run (default: all)")
+    ap.add_argument("--people", action="store_true", help="also run decision-maker discovery after qualification")
     ap.add_argument("--repeat", type=int, default=1, help="run each company this many times (stability check)")
     args = ap.parse_args()
     here = Path(__file__).parent
@@ -80,6 +82,23 @@ def main() -> None:
         print(f"{'✓' if ok else '✗'} {nd.domain:22} {decision:24} score={rows[-1][2]} coverage={rows[-1][3]} "
               f"expected={rows[-1][4]} gates={[g['key'] for g in (a.gates if a else []) if g['triggered']]} "
               f"samples={[s['score'] for s in (a.samples if a else [])]} flags={a.flags if a else []}", flush=True)
+        intent = db.scalar(select(IntentAssessment).where(IntentAssessment.company_id == company.id))
+        if intent:
+            print(f"    intent {intent.band} {float(intent.total_score)} coverage={float(intent.coverage)} "
+                  f"top={intent.top_trigger}", flush=True)
+        if args.people and a is not None:
+            prun = AgentRun(workspace_id=ws.id, agent=PEOPLE_AGENT, subject_type="company", subject_id=company.id,
+                            status=RunStatus.queued)
+            db.add(prun)
+            db.commit()
+            with Fetcher() as fetcher:
+                run_people_discovery(db, prun.id, PeopleDeps(llm=llm, search=search, fetcher=fetcher))
+            db.refresh(prun)
+            print(f"    people run {prun.status.value}: {prun.error or ''}", flush=True)
+            for c in db.scalars(select(Contact).where(Contact.company_id == company.id, Contact.is_current)
+                                .order_by(Contact.score.desc())):
+                print(f"    {c.rank.value:11} {float(c.score):5.0f} {c.full_name} — {c.title} "
+                      f"[{', '.join(s['category'] for s in c.sources)}]", flush=True)
     agree = sum(r[5] for r in rows)
     print(f"\nAgreement with hypotheses: {agree}/{len(rows)}")
 

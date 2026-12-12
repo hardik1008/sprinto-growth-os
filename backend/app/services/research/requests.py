@@ -56,6 +56,39 @@ def queue_research(db: Session, *, company: Company, user_id: uuid.UUID, ctx: Re
     return run, True
 
 
+def queue_people(db: Session, *, company: Company, user_id: uuid.UUID | None, ctx: RequestContext | None,
+                 parent_run_id: uuid.UUID | None = None) -> tuple[AgentRun, bool]:
+    """Queue decision-maker discovery (Agent 6 + 7). Returns (run, created)."""
+    from app.jobs import JobQueueUnavailable, enqueue_people
+    from app.services.people.discovery import AGENT as PEOPLE_AGENT
+
+    existing = db.scalar(select(AgentRun).where(
+        AgentRun.subject_type == "company", AgentRun.subject_id == company.id, AgentRun.agent == PEOPLE_AGENT,
+        AgentRun.status.in_([RunStatus.queued, RunStatus.running])).limit(1))
+    if existing:
+        return existing, False
+    run = AgentRun(workspace_id=company.workspace_id, agent=PEOPLE_AGENT, subject_type="company",
+                   subject_id=company.id, status=RunStatus.queued, triggered_by=user_id, parent_run_id=parent_run_id,
+                   input={"domain": company.domain})
+    db.add(run)
+    db.flush()
+    RunRecorder(db, run).event("queued", f"Decision-maker discovery queued for {company.domain}")
+    if user_id:
+        record_audit(db, workspace_id=company.workspace_id, actor_user_id=user_id,
+                     action="company.contacts_requested", entity_type="company", entity_id=company.id,
+                     after={"run_id": str(run.id)}, ctx=ctx)
+    db.commit()
+    try:
+        enqueue_people(run.id)
+    except JobQueueUnavailable as exc:
+        db.refresh(run)
+        RunRecorder.resume(db, run).fail("The job queue (Redis) is unavailable, so contact discovery could not start.")
+        db.commit()
+        raise QueueUnavailable(str(exc)) from exc
+    db.refresh(run)
+    return run, True
+
+
 def latest_assessments(db: Session, company_ids: list[uuid.UUID]) -> dict[uuid.UUID, IcpAssessment]:
     if not company_ids:
         return {}
@@ -73,3 +106,18 @@ def assessment_summary(a: IcpAssessment | None) -> dict | None:
         return None
     return {"score": float(a.total_score), "decision": a.decision, "coverage": float(a.coverage),
             "version": a.version, "created_at": a.created_at, "flags": a.flags}
+
+
+def latest_intents(db: Session, company_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict]:
+    from app.models import IntentAssessment
+
+    if not company_ids:
+        return {}
+    rows = db.scalars(
+        select(IntentAssessment)
+        .where(IntentAssessment.company_id.in_(company_ids))
+        .ext(distinct_on(IntentAssessment.company_id))
+        .order_by(IntentAssessment.company_id, IntentAssessment.version.desc())
+    ).all()
+    return {r.company_id: {"score": float(r.total_score), "band": r.band, "coverage": float(r.coverage)} for r in rows}
+

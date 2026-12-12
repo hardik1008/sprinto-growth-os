@@ -14,6 +14,8 @@ import { Input } from "@/components/ui/field";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui/states";
 import { CompanyStatusBadge } from "@/components/ui/status";
 import { IcpCell } from "@/components/features/icp";
+import { bandMeta } from "@/components/features/contacts";
+import { Badge } from "@/components/ui/badge";
 
 export default function CompaniesPage() {
   const [search, setSearch] = useState("");
@@ -62,7 +64,9 @@ export default function CompaniesPage() {
                       {c.display_name && <span className="ml-2 text-[12px] text-muted">{c.domain}</span>}
                     </td>
                     <td className="px-5 py-3"><IcpCell icp={c.icp} /></td>
-                    <td className="px-5 py-3 text-[12px] text-faint">Not assessed</td>
+                    <td className="px-5 py-3">{c.intent ? (
+                      <span className="inline-flex items-center gap-2"><span className="tabular font-medium text-ink">{c.intent.score.toFixed(0)}</span><Badge tone={bandMeta[c.intent.band].tone}>{bandMeta[c.intent.band].label}</Badge></span>
+                    ) : <span className="text-[12px] text-faint">Not assessed</span>}</td>
                     <td className="px-5 py-3"><CompanyStatusBadge status={c.status} /></td>
                     <td className="px-5 py-3 text-muted">{formatDate(c.created_at)}</td>
                   </tr>

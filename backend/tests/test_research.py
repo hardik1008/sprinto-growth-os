@@ -313,6 +313,23 @@ class FakeLLM:
                 claims.append(ClaimOut(source_ref=ref, claim="Has 10,000 employees", excerpt="We have 10,000 employees",
                                        claim_type="fact", tags=["org_scale"], date=None))
             return ProviderResult(True, self.key, data=ExtractionOut(sources=sources, claims=claims), usage=usage)
+        if schema.__name__ == "IntentOut":
+            import re as _re
+
+            from app.services.research.pipeline import IntentOut, SignalOut
+
+            refs = dict((c, r) for r, c in _re.findall(r"^(E\d+) \[[^\]]*\] (.*?) — excerpt", prompt, _re.M))
+            pick = lambda c: [refs[c]] if c in refs else []  # noqa: E731
+            sig = [
+                SignalOut(signal="explicit_requirement", anchor_id="public_pursuit",
+                          evidence_ids=pick("Pursuing SOC 2 Type II and ISO 27001"), rationale="."),
+                SignalOut(signal="security_hiring", anchor_id="open_grc_role",
+                          evidence_ids=pick("Hiring a GRC security engineer"), rationale="."),
+                SignalOut(signal="funding_trigger", anchor_id="recent_round",
+                          evidence_ids=pick("Raised Series B in March 2025"), rationale="."),
+                SignalOut(signal="audit_preparation", anchor_id=None, evidence_ids=[], rationale="No dates."),
+            ]
+            return ProviderResult(True, self.key, data=IntentOut(signals=sig), usage=usage)
         with self._lock:
             fail_this = self.failing_scoring_calls > 0
             self.failing_scoring_calls -= 1

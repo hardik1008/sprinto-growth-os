@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     research_max_searches: int = 4
     # Independent ICP scoring calls per run; the median is kept (Milestone 3). 1 disables sampling.
     icp_scoring_samples: int = Field(default=3, ge=1, le=5, alias="ICP_SCORING_SAMPLES")
+    # After a qualified / needs-review decision, start decision-maker discovery automatically.
+    auto_discover_contacts: bool = Field(default=True, alias="AUTO_DISCOVER_CONTACTS")
     # Seconds to wait before retrying a homepage that timed out or failed at the network level.
     research_retry_delay: float = 3.0
 

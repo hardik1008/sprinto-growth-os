@@ -71,7 +71,7 @@ Conclusions: (1) agreement is not the metric to optimise on ten labels written b
 * The customer exclusion gate reports "not checked" until a customer list exists (Q7).
 * Buying intent (Agent 5) moved to M3 with decision-makers, as in docs/06.
 
-## Milestone 3 review notes (in progress)
+## Milestone 3 review notes (completed)
 
 ### Part 1: scoring stability (done)
 
@@ -89,4 +89,20 @@ Conclusions: (1) agreement is not the metric to optimise on ten labels written b
 Every company now reaches the same decision on repeat runs (in M2, Rocketlane gave three different scores across three runs). Rocketlane is consistently below 65 because its own pages show multiple certifications and an in-house GRC team (compliance urgency 4/25); our "should qualify" hypothesis was probably wrong. Whether a compliance-mature company should still be pursued is a **Growth Lead decision** about the rubric, not a scoring bug. Cost: scoring is now 3 calls, adding roughly 40–60% to the model tokens per company; Tavily use is unchanged.
 
 **Still open:** labelled companies judged by the Growth Lead (accuracy is still measured against our own hypotheses); per-run evidence extraction itself still varies (Zomato's coverage was 80% vs 55%).
+
+### Part 2: buying intent, decision-makers, email discovery (done)
+
+**Built:**
+* **Agent 5, buying intent** (`scoring/intent.py`, docs/07 §2): scored in the research run from the same verified evidence (two new extraction tags: `audit_timeline`, `international_expansion`). The model proposes an anchor per signal; code applies reliability, freshness and unknown-not-zero, computes coverage and the band (coverage < 40% → unknown) and names the strongest trigger for drafting. A failed intent call never fails qualification.
+* **Agent 6, decision-makers** (`people/discovery.py`, `scoring/contact.py`): reuses the research run's official pages, probes `/team`, `/leadership`, `/about-us`…, and runs two people searches. The model lists people with a verbatim excerpt. Code checks that the excerpt is in the source, that it contains the name and at least half the title words (upgraded titles are rejected), and that third-party mentions name the company. Scoring is **fully deterministic** from the title, the source and the company's size band (docs/07 §3). Departed people ("former", "ex-", "previously") are rejected, and roles with no link to security or compliance (CMO, CFO, COO) are never chosen, however senior. Re-runs keep history and carry over email results so credits are not spent twice. Reviewers can override the primary with a recorded reason.
+* **Agent 7, email** (`providers/email.py`): Hunter finder + verifier and Apollo people match. The primary contact is searched automatically and others on request. Addresses outside the company's domain, or already used by another contact, are discarded. Statuses are mapped conservatively (accept-all → `catch_all`, webmail → `risky`), and every call is logged in `contact_verifications`. Suppressed domains are never searched. Addresses are never guessed from name patterns.
+* Qualified and needs-review companies go on to discovery automatically (`AUTO_DISCOVER_CONTACTS`).
+* UI: intent card and list column, Decision-makers section on the dossier (score breakdown, quoted sources, email status with explanation, Find email, Make primary), Decision Makers page with rank and email-status filters.
+
+**Verified:** 139 backend tests: title rules (including comma and Spanish titles), contact scoring and ranking, intent scoring (stale funding halved, unknown audit signal not zero), intent failure isolation, discovery end to end (fabricated person, upgraded title, departed person, accept-all domain), contact not found, suppressed domain, off-domain address, re-run history, extraction failure, API flows and audit. Live (OpenAI + Tavily, no email provider connected): SpotDraft → primary Madhav Bhagat (CTO and Co-Founder, 93) from its own site; Spyne → primary Jatin Jain (CTO, 93). The live run found three bugs, now fixed: a CMO was offered as an alternative, COO was treated as adjacent, and Spanish titles (Spyne serves Spanish to this network even with `Accept-Language: en`) were not recognised.
+
+**Known limitations:**
+* Intent is a single model call and varied on repeat runs (Spyne: high 80, then low 30, with coverage 0.8 vs 0.45). This variation comes mostly from extraction. Intent only orders the queue, but it should get the same sampling as ICP if it starts to drive decisions.
+* Email discovery was not exercised live, because no Hunter or Apollo key is connected. Adapters follow the providers' documented APIs and are covered by fake-provider tests.
+* No MX/DNS check of our own: the sandbox has no DNS and providers already report MX/SMTP results.
 

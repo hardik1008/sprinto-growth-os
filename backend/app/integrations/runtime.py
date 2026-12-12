@@ -63,3 +63,19 @@ def llm_block_reason(db: Session, workspace_id: uuid.UUID) -> str | None:
         return (f"The language-model connection ({failing.provider}) failed its last test: "
                 f"{(failing.last_error or 'unknown error')[:300]} Fix or replace the key on the Integrations page.")
     return ("No language model is connected. Add an OpenAI-compatible or Anthropic key on the Integrations page first.")
+
+
+def get_email_finders(db: Session, workspace_id: uuid.UUID) -> list:
+    from app.integrations.providers.email import EMAIL_FINDERS
+
+    return [a for a in (_build(r, EMAIL_FINDERS) for r in _candidates(db, workspace_id, EMAIL_FINDERS)) if a]
+
+
+def get_email_verifier(db: Session, workspace_id: uuid.UUID):
+    from app.integrations.providers.email import EMAIL_VERIFIERS
+
+    for row in _candidates(db, workspace_id, EMAIL_VERIFIERS):
+        adapter = _build(row, EMAIL_VERIFIERS)
+        if adapter:
+            return adapter
+    return None

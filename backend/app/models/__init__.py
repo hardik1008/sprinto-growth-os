@@ -352,6 +352,28 @@ class CompanyEvidence(IdMixin, Base):
     document: Mapped[ResearchDocument] = relationship()
 
 
+class IntentAssessment(IdMixin, Base):
+    """Buying intent (Agent 5): independent of ICP fit; orders the queue and informs the email angle."""
+
+    __tablename__ = "intent_assessments"
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_runs.id", ondelete="SET NULL"))
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_score: Mapped[Decimal] = mapped_column(Numeric(5, 1), nullable=False)
+    known_max: Mapped[int] = mapped_column(Integer, nullable=False)
+    coverage: Mapped[Decimal] = mapped_column(Numeric(4, 3), nullable=False)
+    # One entry per signal: score, max, anchor, status known/unknown, evidence_ids, rationale (docs/07 §2).
+    signals: Mapped[list] = mapped_column(JSONB, nullable=False)
+    band: Mapped[str] = mapped_column(String(10), nullable=False)  # high | medium | low | unknown
+    top_trigger: Mapped[str | None] = mapped_column(String(40))
+    model: Mapped[str | None] = mapped_column(String(120))
+    prompt_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("company_id", "version"),
+                      CheckConstraint("band in ('high','medium','low','unknown')", name="intent_band"))
+
+
 class IcpAssessment(IdMixin, Base):
     __tablename__ = "icp_assessments"
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
@@ -372,3 +394,72 @@ class IcpAssessment(IdMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (UniqueConstraint("company_id", "version"),)
+
+
+# ---------------------------------------------------------------- contacts (Milestone 3)
+class ContactRank(str, enum.Enum):
+    primary = "primary"
+    alternative = "alternative"
+    rejected = "rejected"
+
+
+class EmailStatus(str, enum.Enum):
+    """What is known about an address. `verified` means a verification provider reported it deliverable — it is
+    never a guarantee that a mailbox exists. Only `verified` addresses can be sent to without a human override."""
+
+    not_searched = "not_searched"
+    not_found = "not_found"
+    verified = "verified"
+    risky = "risky"
+    catch_all = "catch_all"
+    unknown = "unknown"
+    invalid = "invalid"
+    suppressed = "suppressed"
+
+
+class Contact(IdMixin, TimestampMixin, Base):
+    """A decision-maker candidate (Agent 6) and their email (Agent 7). Every contact comes from a cited source."""
+
+    __tablename__ = "contacts"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_runs.id", ondelete="SET NULL"))
+    full_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    role_category: Mapped[str] = mapped_column(String(40), nullable=False)
+    seniority: Mapped[str] = mapped_column(String(20), nullable=False)
+    # [{document_id, url, category, reliability, excerpt, retrieved_at, published_at}]
+    sources: Mapped[list] = mapped_column(JSONB, nullable=False)
+    linkedin_url: Mapped[str | None] = mapped_column(String(500))
+    score: Mapped[Decimal] = mapped_column(Numeric(5, 1), nullable=False)
+    score_breakdown: Mapped[list] = mapped_column(JSONB, nullable=False)
+    rank: Mapped[ContactRank] = mapped_column(_enum(ContactRank, "contact_rank"), nullable=False)
+    rank_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    is_current: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    email: Mapped[str | None] = mapped_column(String(320))
+    email_status: Mapped[EmailStatus] = mapped_column(_enum(EmailStatus, "email_status"), nullable=False,
+                                                      server_default=EmailStatus.not_searched.value)
+    email_source: Mapped[str | None] = mapped_column(String(40))
+    email_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    selected_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    __table_args__ = (
+        Index("ix_contacts_company_current", "company_id", "is_current"),
+        Index("uq_contacts_ws_email_current", "workspace_id", func.lower(email), unique=True,
+              postgresql_where=text("email IS NOT NULL AND is_current")),
+    )
+
+
+class ContactVerification(IdMixin, Base):
+    """One provider call while finding or verifying an address. Raw provider payloads are not stored (docs/06)."""
+
+    __tablename__ = "contact_verifications"
+    contact_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("contacts.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    operation: Mapped[str] = mapped_column(String(20), nullable=False)  # find | verify
+    email: Mapped[str | None] = mapped_column(String(320))
+    raw_status: Mapped[str | None] = mapped_column(String(60))
+    mapped_status: Mapped[EmailStatus | None] = mapped_column(_enum(EmailStatus, "email_status"))
+    checks: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    error: Mapped[str | None] = mapped_column(Text)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

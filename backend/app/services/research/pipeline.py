@@ -34,6 +34,7 @@ from app.models import (
     CompanyEvidence,
     CompanyStatus,
     IcpAssessment,
+    IntentAssessment,
     ResearchDocument,
     RunStatus,
     Suppression,
@@ -43,6 +44,7 @@ from app.services.audit import RunRecorder, record_audit
 from app.services.research import evidence as ev
 from app.services.research.extract import PageContent, extract_page
 from app.services.research.sources import ATS_HOSTS, CAREERS_WORDS, RELIABILITY, classify, registrable
+from app.services.scoring.intent import INTENT_PROMPT_VERSION, intent_rubric_for_prompt, score_intent
 from app.services.scoring.icp import (
     ALL_TAGS,
     CRITERIA_BY_KEY,
@@ -83,6 +85,9 @@ TAG_HELP = {
     "competitor_signal": "the company itself sells security-compliance automation software (SOC 2 / ISO 27001 / GRC "
                          "automation, trust management). Automating other things — contracts, billing, HR — is NOT this",
     "acquisition_or_shutdown": "acquired, merged, shutting down, large layoffs",
+    "audit_timeline": "audit status and dates: SOC 2 / ISO audit in progress, report period, certificate issue or "
+                      "expiry dates, surveillance or renewal audits, auditor or consultant engagement",
+    "international_expansion": "entities, offices, customers or hires in the US, EU, UK or other new regions",
 }
 
 UNTRUSTED_RULES = (
@@ -168,6 +173,17 @@ class IcpOut(BaseModel):
     competitor_evidence_ids: list[str]
     acquisition_or_shutdown_evidence_ids: list[str]
     conflicts: list[ConflictOut]
+
+
+class SignalOut(BaseModel):
+    signal: str
+    anchor_id: str | None
+    evidence_ids: list[str]
+    rationale: str
+
+
+class IntentOut(BaseModel):
+    signals: list[SignalOut]
 
 
 @dataclass
@@ -505,12 +521,22 @@ def _extract(ctx: _Ctx) -> list[CompanyEvidence]:
     return items
 
 
-def _score(ctx: _Ctx, items: list[CompanyEvidence]) -> IcpAssessment:
+@dataclass
+class _EvidenceContext:
+    block: str
+    id_of: dict[str, uuid.UUID]
+    views: dict[str, EvidenceView]
+
+    def to_ids(self, refs: list[str]) -> list[str]:
+        return [str(self.id_of[r.strip()]) for r in refs if r.strip() in self.id_of]
+
+
+def _evidence_context(ctx: _Ctx, items: list[CompanyEvidence]) -> _EvidenceContext:
+    """Number the run's evidence E1..En for the model. Code maps the refs back to ids and never trusts others."""
     originals = [e for e in items if e.duplicate_of is None]
     originals.sort(key=lambda e: (-e.confidence, e.created_at or datetime.now(UTC)))
     shown = originals[:MAX_EVIDENCE_IN_PROMPT]
     ref_of = {e.id: f"E{i + 1}" for i, e in enumerate(shown)}
-    id_of = {r: e.id for e, r in ((e, ref_of[e.id]) for e in shown)}
     doc_by_id = {d.id: d for d in ctx.docs}
 
     def line(e: CompanyEvidence) -> str:
@@ -521,7 +547,15 @@ def _score(ctx: _Ctx, items: list[CompanyEvidence]) -> IcpAssessment:
                 f"tags {','.join(e.criterion_tags)}] {e.claim} — excerpt: \"{e.excerpt}\" "
                 f"(source: {(d.final_url or d.url) if d else 'unknown'})")
 
-    evidence_block = "\n".join(line(e) for e in shown) or "(no evidence)"
+    views = {str(e.id): EvidenceView(id=str(e.id), reliability=Decimal(e.reliability),
+                                     verbatim_verified=e.verbatim_verified, claim_type=e.claim_type,
+                                     freshness_days=e.freshness_days, excerpt=e.excerpt) for e in originals}
+    return _EvidenceContext(block="\n".join(line(e) for e in shown) or "(no evidence)",
+                            id_of={ref_of[e.id]: e.id for e in shown}, views=views)
+
+
+def _score(ctx: _Ctx, ec: _EvidenceContext) -> IcpAssessment:
+    evidence_block = ec.block
     prompt = (
         f"Today's date: {datetime.now(UTC).date().isoformat()}\n"
         f"Company website: {ctx.company.domain}\n"
@@ -542,12 +576,8 @@ def _score(ctx: _Ctx, items: list[CompanyEvidence]) -> IcpAssessment:
     if len(ok) * 2 <= n:
         raise ResearchFailed(f"ICP scoring failed: {next(r.error for r in responses if not r.ok)}")
 
-    def to_ids(refs: list[str]) -> list[str]:
-        return [str(id_of[r.strip()]) for r in refs if r.strip() in id_of]
-
-    views = {str(e.id): EvidenceView(id=str(e.id), reliability=Decimal(e.reliability),
-                                     verbatim_verified=e.verbatim_verified, claim_type=e.claim_type,
-                                     freshness_days=e.freshness_days, excerpt=e.excerpt) for e in originals}
+    to_ids = ec.to_ids
+    views = ec.views
     suppressed = ctx.db.scalar(select(Suppression.id).where(
         Suppression.workspace_id == ctx.company.workspace_id, Suppression.domain == ctx.company.domain)) is not None
 
@@ -588,6 +618,49 @@ def _score(ctx: _Ctx, items: list[CompanyEvidence]) -> IcpAssessment:
     return assessment
 
 
+INTENT_SYSTEM = f"""You assess BUYING INTENT for Sprinto, a compliance-automation company (SOC 2, ISO 27001, GDPR, HIPAA):
+how likely the company is to need compliance help NOW. This is separate from whether it fits the ideal customer profile.
+{UNTRUSTED_RULES}
+
+Rules:
+- Use ONLY the evidence list. For each of the 6 signals choose exactly one anchor_id from the rubric, or null when the
+  evidence does not establish it. Unknown is not zero: never pick a zero anchor for lack of evidence (the only
+  exception: security_hiring `none_visible` when a careers page was retrieved and shows no such roles). A zero anchor
+  needs evidence of the absence (e.g. a certificate valid until a date more than 6 months away).
+- Judge recency against today's date given below.
+- Cite evidence ids (like E3). Rationale: one or two plain sentences that reference evidence ids.
+"""
+
+
+def _intent(ctx: _Ctx, ec: _EvidenceContext) -> IntentAssessment | None:
+    """Buying intent never blocks qualification: if the model call fails, the run still succeeds without it."""
+    prompt = (
+        f"Today's date: {datetime.now(UTC).date().isoformat()}\n"
+        f"Company website: {ctx.company.domain}\n"
+        f"Careers page retrieved: {'yes' if ctx.careers_ok else 'no'}\n\n"
+        f"# Signals\n{intent_rubric_for_prompt()}\n\n<evidence>\n{ec.block}\n</evidence>"
+    )
+    res: ProviderResult = ctx.deps.llm.structured(system=INTENT_SYSTEM, prompt=prompt, schema=IntentOut,
+                                                  task="intent_scoring")
+    _usage(ctx, ctx.deps.llm.key, res.usage, res.ok)
+    if not res.ok:
+        ctx.rec.event("warning", "Buying intent could not be assessed", {"error": res.error})
+        return None
+    out: IntentOut = res.data
+    result = score_intent([Judgement(s.signal, s.anchor_id, ec.to_ids(s.evidence_ids), s.rationale)
+                           for s in out.signals], ec.views, ctx.careers_ok)
+    version = (ctx.db.scalar(select(func.max(IntentAssessment.version)).where(
+        IntentAssessment.company_id == ctx.company.id)) or 0) + 1
+    a = IntentAssessment(company_id=ctx.company.id, run_id=ctx.run.id, version=version, total_score=result.total,
+                         known_max=result.known_max, coverage=result.coverage, signals=result.signals,
+                         band=result.band, top_trigger=result.top_trigger,
+                         model=getattr(ctx.deps.llm, "model", None), prompt_version=INTENT_PROMPT_VERSION)
+    ctx.db.add(a)
+    ctx.rec.event("step", f"Buying intent: {result.band} ({float(result.total):.0f} / 100)",
+                  {"coverage": float(result.coverage), "top_trigger": result.top_trigger})
+    return a
+
+
 DECISION_STATUS = {
     "qualified": CompanyStatus.qualified,
     "needs_review": CompanyStatus.needs_review,
@@ -621,12 +694,15 @@ def run_company_research(db: Session, run_id: uuid.UUID, deps: ResearchDeps) -> 
         items = _extract(ctx)
         if not items and not ctx.homepage_ok:
             rec.event("warning", "No readable sources about this company were found")
-        assessment = _score(ctx, items)
+        ec = _evidence_context(ctx, items)
+        assessment = _score(ctx, ec)
+        intent = _intent(ctx, ec)
         company.status = DECISION_STATUS[assessment.decision.value if hasattr(assessment.decision, "value")
                                          else assessment.decision]
         output = {"decision": str(getattr(assessment.decision, "value", assessment.decision)),
                   "score": float(assessment.total_score), "coverage": float(assessment.coverage),
-                  "documents": len(ctx.docs), "evidence": len(items), "assessment_version": assessment.version}
+                  "documents": len(ctx.docs), "evidence": len(items), "assessment_version": assessment.version,
+                  "intent_band": intent.band if intent else None}
         rec.succeed(output, message=f"ICP decision: {output['decision'].replace('_', ' ')} "
                                     f"({output['score']:.1f} / 100, coverage {output['coverage']:.0%})")
         record_audit(db, workspace_id=company.workspace_id, actor_type=ActorType.agent, action="company.qualified",

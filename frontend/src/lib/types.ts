@@ -69,6 +69,7 @@ export interface CompanyRow {
   created_at: string;
   updated_at: string;
   icp?: IcpSummary | null;
+  intent?: { score: number; band: IntentBand; coverage: number } | null;
 }
 
 export interface RunRef {
@@ -175,7 +176,63 @@ export interface CompanyDetail extends CompanyRow {
   documents: ResearchDocument[];
   icp_assessment: IcpAssessment | null;
   rubric: { key: string; label: string; max: number }[];
-  intent_assessment: null;
+  intent_assessment: IntentAssessment | null;
+  intent_rubric: { key: string; label: string; max: number }[];
+  contacts: Contact[];
+  active_people_run: RunRef | null;
+}
+
+export type IntentBand = "high" | "medium" | "low" | "unknown";
+
+export interface IntentAssessment {
+  id: string;
+  version: number;
+  score: number;
+  known_max: number;
+  coverage: number;
+  band: IntentBand;
+  signals: IcpCriterion[];
+  top_trigger: string | null;
+  model: string | null;
+  prompt_version: string;
+  created_at: string;
+  run_id: string | null;
+}
+
+export type ContactRank = "primary" | "alternative" | "rejected";
+export type EmailStatus = "not_searched" | "not_found" | "verified" | "risky" | "catch_all" | "unknown" | "invalid" | "suppressed";
+
+export interface ContactSource {
+  document_id: string | null;
+  url: string | null;
+  category: string;
+  reliability: number;
+  excerpt: string;
+  published_at: string | null;
+  retrieved_at: string;
+}
+
+export interface Contact {
+  id: string;
+  company_id: string;
+  full_name: string;
+  title: string;
+  role_category: string;
+  seniority: string;
+  sources: ContactSource[];
+  linkedin_url: string | null;
+  score: number;
+  score_breakdown: { key: string; label: string; max: number; score: number; reason: string }[];
+  rank: ContactRank;
+  rank_reason: string;
+  email: string | null;
+  email_status: EmailStatus;
+  email_status_help: string;
+  email_source: string | null;
+  email_checked_at: string | null;
+  selected_by_human: boolean;
+  created_at: string;
+  company?: { id: string; domain: string; display_name: string | null; status: CompanyStatus };
 }
 
 export type IntegrationStatus = "not_configured" | "configured" | "connected" | "error" | "disabled";

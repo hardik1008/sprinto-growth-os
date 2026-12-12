@@ -6,15 +6,27 @@ from sqlalchemy import func, or_, select
 from app.api.deps import DB, Member, Operator, request_context
 from app.api.routers.campaigns import campaigns_for_company
 from app.integrations.runtime import llm_block_reason
-from app.models import AgentRun, Company, CompanyEvidence, CompanyStatus, IcpAssessment, ResearchDocument
+from app.api.routers.contacts import contact_dict, current_contacts
+from app.models import (
+    AgentRun,
+    Company,
+    CompanyEvidence,
+    CompanyStatus,
+    IcpAssessment,
+    IntentAssessment,
+    ResearchDocument,
+)
 from app.services.audit import RequestContext
 from app.services.research.requests import (
     QueueUnavailable,
     active_run,
     assessment_summary,
     latest_assessments,
+    latest_intents,
+    queue_people,
     queue_research,
 )
+from app.services.scoring.intent import INTENT_SIGNALS
 from app.services.research.sources import CATEGORY_LABELS
 from app.services.scoring.icp import ICP_CRITERIA
 
@@ -58,7 +70,9 @@ def list_companies(
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     rows = db.scalars(stmt.order_by(Company.created_at.desc()).limit(limit).offset(offset)).all()
     icp = latest_assessments(db, [c.id for c in rows])
-    return {"total": total, "items": [{**_company_dict(c), "icp": assessment_summary(icp.get(c.id))} for c in rows]}
+    intent = latest_intents(db, [c.id for c in rows])
+    return {"total": total, "items": [{**_company_dict(c), "icp": assessment_summary(icp.get(c.id)),
+                                       "intent": intent.get(c.id)} for c in rows]}
 
 
 def _get(db, member, company_id: uuid.UUID) -> Company:
@@ -78,6 +92,8 @@ def get_company(company_id: uuid.UUID, member: Member, db: DB) -> dict:
     ).all()
     assessment = db.scalar(select(IcpAssessment).where(IcpAssessment.company_id == c.id)
                            .order_by(IcpAssessment.version.desc()).limit(1))
+    intent = db.scalar(select(IntentAssessment).where(IntentAssessment.company_id == c.id)
+                       .order_by(IntentAssessment.version.desc()).limit(1))
     evidence, documents = [], []
     # Sources: from the latest finished research run (so a failed run still shows what it retrieved).
     finished = next((r for r in runs if r.agent == "company_research" and r.finished_at is not None), None)
@@ -127,8 +143,17 @@ def get_company(company_id: uuid.UUID, member: Member, db: DB) -> dict:
             "created_at": assessment.created_at, "run_id": str(assessment.run_id) if assessment.run_id else None,
         },
         "rubric": [{"key": k.key, "label": k.label, "max": k.max} for k in ICP_CRITERIA],
-        # Buying intent (Agent 5) arrives with Milestone 3.
-        "intent_assessment": None,
+        "intent_assessment": None if intent is None else {
+            "id": str(intent.id), "version": intent.version, "score": float(intent.total_score),
+            "known_max": intent.known_max, "coverage": float(intent.coverage), "band": intent.band,
+            "signals": intent.signals, "top_trigger": intent.top_trigger, "model": intent.model,
+            "prompt_version": intent.prompt_version, "created_at": intent.created_at,
+            "run_id": str(intent.run_id) if intent.run_id else None,
+        },
+        "intent_rubric": [{"key": k.key, "label": k.label, "max": k.max} for k in INTENT_SIGNALS],
+        "contacts": [contact_dict(x) for x in current_contacts(db, c.id)],
+        "active_people_run": _run_dict(next((r for r in runs if r.agent == "decision_makers"
+                                             and r.status.value in ("queued", "running")), None)),
     }
 
 
@@ -143,3 +168,24 @@ def research(company_id: uuid.UUID, member: Operator, db: DB, ctx: RequestContex
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
                             "The background job queue is unavailable. Start Redis and the worker, then retry.")
     return {"run": _run_dict(run), "created": created}
+
+
+@router.post("/{company_id}/contacts/discover", status_code=status.HTTP_202_ACCEPTED)
+def discover_contacts(company_id: uuid.UUID, member: Operator, db: DB,
+                      ctx: RequestContext = Depends(request_context)) -> dict:
+    c = _get(db, member, company_id)
+    if reason := llm_block_reason(db, member.workspace_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, reason)
+    has_assessment = db.scalar(select(IcpAssessment.id).where(IcpAssessment.company_id == c.id).limit(1))
+    if not has_assessment:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Research this company first: decision-maker discovery "
+                                                      "uses the research sources and the company's size.")
+    if c.status == CompanyStatus.disqualified:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This company was not qualified; contacts are not searched.")
+    try:
+        run, created = queue_people(db, company=c, user_id=member.user_id, ctx=ctx)
+    except QueueUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "The background job queue is unavailable. Start Redis and the worker, then retry.")
+    return {"run": _run_dict(run), "created": created}
+
