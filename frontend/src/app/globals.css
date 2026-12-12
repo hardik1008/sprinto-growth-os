@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Neutral canvas */
+  --color-canvas: #f7f6f3;
+  --color-surface: #ffffff;
+  --color-line: #e7e4dd;
+  --color-line-strong: #d6d1c6;
+  --color-ink: #1c1b19;
+  --color-ink-2: #44413b;
+  --color-muted: #7a756b;
+  --color-faint: #a8a296;
+
+  /* Restrained accents */
+  --color-amber-50: #fdf6e7;
+  --color-amber-100: #f9e7bf;
+  --color-amber-500: #c98a12;
+  --color-amber-600: #a86f08;
+  --color-amber-700: #855706;
+  --color-green-50: #edf6f0;
+  --color-green-100: #d2eadb;
+  --color-green-500: #2f8a57;
+  --color-green-600: #23704a;
+  --color-green-700: #1b5a3b;
+  --color-red-50: #fbefed;
+  --color-red-100: #f4d6d1;
+  --color-red-600: #b2402f;
+  --color-blue-50: #eef3fa;
+  --color-blue-600: #3a64a8;
+
+  --shadow-card: 0 1px 0 rgb(28 27 25 / 0.03), 0 1px 3px rgb(28 27 25 / 0.05);
+  --shadow-pop: 0 10px 30px -10px rgb(28 27 25 / 0.18), 0 2px 6px rgb(28 27 25 / 0.06);
+  --radius-card: 14px;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+}
+
+::selection {
+  background: var(--color-amber-100);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

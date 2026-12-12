@@ -1,0 +1,154 @@
+export type Role = "owner" | "admin" | "growth_lead" | "reviewer" | "viewer";
+
+export interface Session {
+  user: { id: string; email: string; full_name: string };
+  workspace: { id: string; name: string; timezone: string };
+  role: Role;
+}
+
+export type CompanyStatus =
+  | "pending" | "researching" | "research_failed" | "qualifying" | "qualified" | "needs_review"
+  | "disqualified" | "insufficient_evidence" | "discovering_contacts" | "contact_not_found" | "drafting"
+  | "awaiting_review" | "approved" | "sent" | "replied" | "meeting_booked" | "closed" | "opted_out";
+
+export interface IntakeCounts {
+  accepted: number;
+  new_companies: number;
+  already_in_workspace: number;
+  duplicates: number;
+  invalid: number;
+  suppressed: number;
+}
+
+export interface IntakeReport {
+  total_rows: number;
+  accepted: { raw: string; row: number | null; domain: string; company_id: string; existing_in_workspace: boolean }[];
+  duplicates: { raw: string; row: number | null; domain: string; reason: string; first_row: number | null }[];
+  invalid: { raw: string; row: number | null; sheet: string | null; reason: string }[];
+  suppressed: { raw: string; row: number | null; domain: string; reason: string }[];
+  counts: IntakeCounts;
+}
+
+export interface CampaignSummary {
+  id: string;
+  name: string;
+  status: string;
+  source: "manual" | "csv" | "xlsx";
+  source_filename: string | null;
+  created_at: string;
+  company_count: number;
+  counts: Partial<IntakeCounts>;
+}
+
+export interface CompanyRow {
+  id: string;
+  domain: string;
+  website_url: string;
+  display_name: string | null;
+  status: CompanyStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CampaignDetail extends Omit<CampaignSummary, "company_count" | "counts"> {
+  intake_report: IntakeReport;
+  companies: (Pick<CompanyRow, "id" | "domain" | "website_url" | "display_name" | "status"> & {
+    raw_input: string;
+    source_row: number | null;
+  })[];
+}
+
+export interface CompanyDetail extends CompanyRow {
+  campaigns: { id: string; name: string; added_at: string }[];
+  runs: { id: string; agent: string; status: string; created_at: string }[];
+  evidence: unknown[];
+  icp_assessment: unknown | null;
+  intent_assessment: unknown | null;
+}
+
+export type IntegrationStatus = "not_configured" | "configured" | "connected" | "error" | "disabled";
+
+export interface IntegrationField {
+  key: string;
+  label: string;
+  secret: boolean;
+  required: boolean;
+  placeholder: string | null;
+  help: string | null;
+}
+
+export interface Integration {
+  key: string;
+  name: string;
+  capabilities: string[];
+  description: string;
+  docs_url: string;
+  cost_note: string;
+  licence: string;
+  health_check_note: string;
+  available: boolean;
+  available_from_milestone: number;
+  fields: IntegrationField[];
+  status: IntegrationStatus;
+  config: Record<string, string>;
+  secret_hints: Record<string, string>;
+  last_checked_at: string | null;
+  last_error: string | null;
+}
+
+export interface AuditEntry {
+  id: string;
+  created_at: string;
+  actor_type: "user" | "agent" | "system";
+  actor: { id: string; full_name: string; email: string } | null;
+  action: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  ip: string | null;
+}
+
+export interface RunSummary {
+  id: string;
+  agent: string;
+  status: string;
+  subject_type: string | null;
+  subject_id: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+  output: Record<string, unknown>;
+}
+
+export interface RunDetail extends RunSummary {
+  input: Record<string, unknown>;
+  events: { seq: number; type: string; message: string; payload: Record<string, unknown>; created_at: string }[];
+}
+
+export interface Dashboard {
+  companies: { total: number; added_last_7_days: number; by_status: Partial<Record<CompanyStatus, number>> };
+  campaigns: { total: number; active: number; by_status: Record<string, number> };
+  suppressions: number;
+  integrations: { key: string; name: string; capabilities: string[]; available: boolean; status: IntegrationStatus }[];
+  usage_this_month: { provider: string; calls: number; cost_usd: number | null }[];
+  recent_activity: AuditEntry[];
+}
+
+export interface Member {
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: Role;
+  last_login_at: string | null;
+  is_active: boolean;
+}
+
+export interface SuppressionEntry {
+  id: string;
+  email: string | null;
+  domain: string | null;
+  reason: string;
+  note: string | null;
+  created_at: string;
+}

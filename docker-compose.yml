@@ -1,0 +1,44 @@
+# Local / self-hosted stack. Start with:  docker compose up --build
+# Optional SearXNG:                       docker compose --profile search up --build
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: sgos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: sgos
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sgos"]
+      interval: 5s
+      retries: 10
+
+  redis:  # broker for background jobs from Milestone 2
+    image: redis:7-alpine
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://sgos:${POSTGRES_PASSWORD}@db:5432/sgos
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?set APP_SECRET_KEY}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?set APP_ENCRYPTION_KEY}
+      APP_ENV: ${APP_ENV:-development}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    depends_on:
+      db: {condition: service_healthy}
+
+  web:
+    build: ./frontend
+    environment:
+      API_ORIGIN: http://api:8000
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+  searxng:
+    image: searxng/searxng:latest
+    profiles: [search]
+    ports: ["8888:8080"]
+    # Enable the JSON format in settings.yml (search.formats: [html, json]) for the API to work.
+
+volumes:
+  pgdata:
