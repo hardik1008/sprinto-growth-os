@@ -43,6 +43,17 @@ Conventions
 | POST | `/drafts/{id}/revoke` · `/reject` | operator | `{reason}` |
 | POST | `/drafts/{id}/regenerate` | operator | `{instruction?}` → `202 {run_id}`; any approval stops counting |
 | POST | `/drafts/{id}/recipient` | operator | `{base_version_id, contact_id}` → new version addressed to another current contact of the company |
+| POST | `/drafts/{id}/send` | operator | Sends the approved current version from the connected mailbox. Re-checks approval hash, recipient gate, suppression, thread state (follow-ups) and the daily limit. Idempotent per version; `409` with every reason when refused, `502` if Gmail refused (nothing sent) |
+| GET | `/mailbox` | member | Connected account, sent today vs daily limit, last sync result, sends with unknown outcome |
+| POST | `/mailbox/sync` | operator | Queue a sync now (it also runs every `MAIL_SYNC_SECONDS`) → `202` |
+| GET | `/threads?status=` | member | Conversations with latest reply label and next follow-up; `counts` per status |
+| GET | `/threads/{id}` | member | Messages (with classifications and their quotes and actions) and follow-up tasks |
+| POST | `/threads/{id}/label` | operator | `{label, note}`: a person corrects the latest reply's label and its fixed actions run. Refused for opted-out or bounced threads |
+| POST | `/threads/{id}/close` | operator | `{reason}`; cancels pending follow-ups |
+| GET | `/follow-ups?status=` | member | Follow-up tasks with due time, state and draft link |
+| POST | `/follow-ups/{id}/cancel` | operator | `{reason}`; also rejects a pending follow-up draft |
+| GET | `/integrations/google/oauth/start` | owner/admin | `{url}` to Google's consent screen; `state` is a signed, 10-minute token bound to the user and workspace |
+| GET | `/integrations/google/oauth/callback` | owner/admin (browser) | Exchanges the code, stores the refresh token encrypted, records the account; redirects to `/integrations?google=connected|error` |
 | GET | `/integrations` | member | Provider catalogue + workspace status (secrets masked) |
 | PUT | `/integrations/{key}` | owner/admin | `{values: {field: value}}`; empty secret keeps the stored one |
 | POST | `/integrations/{key}/test` | owner/admin | Performs a real provider call; records usage; returns `{ok, message, details, latency_ms}` |

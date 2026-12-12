@@ -12,7 +12,7 @@ An evidence-driven AI sales-intelligence and outbound platform for Sprinto's Gro
 | **M2 Research, evidence and ICP qualification**: Celery + Redis jobs, SSRF-safe crawler (robots.txt, redirects re-checked, size caps), Tavily/SearXNG search, OpenAI-compatible and Anthropic LLM adapters, claim extraction with verbatim excerpt verification, deterministic ICP scoring with gates, evidence dossier UI | ✅ Done: backend tests pass; live calibration on 10 real companies (results and known variance in docs/09) |
 | **M3 Intent, people, emails**: median-of-3 ICP scoring with split/near-threshold flags, homepage retry, buying intent, decision-maker discovery and deterministic contact scoring, Hunter/Apollo email finding and verification, Decision Makers page | ✅ Done: 139 backend tests; live checks in docs/09 |
 | **M4 Drafting, quality, approval**: approved-claims library, deterministic personalisation brief, draft → judge → retry loop, code-scored quality rubric with hard failures, immutable versions, hash-bound approvals, recipient gate, Review Studio | ✅ Done: 159 backend tests; live check in docs/09 |
-| M5 Gmail, reply intelligence, follow-ups | Planned |
+| **M5 Gmail, replies, follow-ups**: Google OAuth (Gmail + Calendar), guarded idempotent send, mailbox sync with reconciliation of interrupted sends, rule-then-model reply classification with fixed actions, immediate opt-out/bounce suppression, follow-ups drafted for approval, Conversations and Follow-ups pages, Celery worker + beat in Compose | ✅ Done: 174 backend tests (Gmail faked; not exercised live, no Google OAuth client available) |
 | M6 Google Calendar, CRM, meeting booking | Planned |
 | M7 Learning engine, analytics, hardening, evaluation | Planned |
 

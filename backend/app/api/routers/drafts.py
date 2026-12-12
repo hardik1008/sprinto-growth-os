@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.api.deps import DB, Admin, Member, Operator, request_context
-from app.integrations.runtime import get_llm, llm_block_reason
+from app.integrations.runtime import get_google, get_llm, llm_block_reason
 from app.models import (
     AgentRun,
     Approval,
@@ -25,6 +25,7 @@ from app.models import (
     DraftStatus,
     DraftVersion,
     EmailDraft,
+    EmailMessage,
     IntentAssessment,
     ProductClaim,
     RunStatus,
@@ -48,6 +49,7 @@ from app.services.drafting.agent import (
     recipient_gate,
     strip_footer,
 )
+from app.services.outreach.send import check, idempotency_key
 
 router = APIRouter(tags=["drafts"])
 OPEN = (DraftStatus.generating, DraftStatus.needs_review, DraftStatus.approved, DraftStatus.sending)
@@ -302,7 +304,15 @@ def get_draft(draft_id: uuid.UUID, member: Member, db: DB) -> dict:
     alternatives = db.scalars(select(Contact).where(Contact.company_id == d.company_id, Contact.is_current,
                                                     Contact.rank != ContactRank.rejected, Contact.id != contact.id)).all()
     run = db.get(AgentRun, d.run_id) if d.run_id else None
+    mailer = get_google(db, d.workspace_id)
+    sc = check(db, d, mailbox=mailer.account_email if mailer else None)
+    sent = db.scalar(select(EmailMessage).where(EmailMessage.idempotency_key == idempotency_key(current.id))) \
+        if current else None
     return {**_summary(db, d, company, contact, current), "brief": d.brief,
+            "send_check": {"ok": sc.ok, "reasons": sc.reasons, "mailbox": mailer.account_email if mailer else None},
+            "message": None if sent is None else {"id": str(sent.id), "status": sent.status, "error": sent.error,
+                                                   "occurred_at": sent.occurred_at},
+            "thread_id": str(d.thread_id) if d.thread_id else None,
             "versions": [_version(db, v) for v in versions],
             "recipient_gate": {"verdict": gate, "reason": gate_reason},
             "contact": {"id": str(contact.id), "full_name": contact.full_name, "title": contact.title,

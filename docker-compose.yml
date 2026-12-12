@@ -24,8 +24,29 @@ services:
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?set APP_ENCRYPTION_KEY}
       APP_ENV: ${APP_ENV:-development}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      REDIS_URL: redis://redis:6379/0
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:3000}
     depends_on:
       db: {condition: service_healthy}
+      redis: {condition: service_started}
+
+  worker:  # research, people, drafting, mailbox sync and follow-up jobs
+    build: ./backend
+    command: celery -A app.jobs worker --loglevel=INFO --concurrency=2
+    environment: &jobenv
+      DATABASE_URL: postgresql+psycopg://sgos:${POSTGRES_PASSWORD}@db:5432/sgos
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?set APP_SECRET_KEY}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?set APP_ENCRYPTION_KEY}
+      APP_ENV: ${APP_ENV:-development}
+      REDIS_URL: redis://redis:6379/0
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:3000}
+    depends_on: [db, redis]
+
+  beat:  # schedules mailbox sync (5 min) and the follow-up check (15 min)
+    build: ./backend
+    command: celery -A app.jobs beat --loglevel=INFO --schedule /tmp/celerybeat-schedule
+    environment: *jobenv
+    depends_on: [redis]
 
   web:
     build: ./frontend

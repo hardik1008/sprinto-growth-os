@@ -73,6 +73,9 @@ class DraftUnderTest:
     product_claims: dict[str, str]  # ref → approved statement
     other_drafts: list[str] = field(default_factory=list)  # bodies of other companies' drafts in the campaign
     positioning_texts: list[str] = field(default_factory=list)  # excluded from the uniqueness check
+    previous_bodies: list[str] = field(default_factory=list)  # follow-ups: our earlier emails in this thread
+    min_words: int = 50
+    max_words: int = 120
 
 
 @dataclass
@@ -178,6 +181,13 @@ def evaluate(d: DraftUnderTest, judge: JudgeVerdict | None) -> QualityResult:
     if mine and others and len(generic) / len(mine) >= 0.6:
         hard.append(_fail("fake_personalisation", "Most sentences also appear in other companies' drafts"))
 
+    # --- follow-ups must add something new, not resend the first email
+    if d.previous_bodies:
+        before = [shingles(s) for b in d.previous_bodies for s in sentences(b) if not GREETING.match(s)]
+        repeated = [s for s in mine if any(jaccard(shingles(s), x) >= 0.6 for x in before)]
+        if mine and len(repeated) / len(mine) >= 0.5:
+            hard.append(_fail("repeats_previous", "Most sentences repeat an earlier email in this thread"))
+
     # --- judged dimensions
     for key, label, mx in (("personalisation", "Personalisation", 20), ("problem_relevance", "Problem relevance", 15),
                            ("positioning", "Sprinto positioning", 15), ("opening", "Opening", 10)):
@@ -209,7 +219,8 @@ def evaluate(d: DraftUnderTest, judge: JudgeVerdict | None) -> QualityResult:
 
     # --- conciseness (5)
     words = len(re.findall(r"\b[\w'’-]+\b", body))
-    conc = 5 if 50 <= words <= 120 else 3 if 121 <= words <= 150 else 0
+    lo, hi = d.min_words, d.max_words
+    conc = 5 if lo <= words <= hi else 3 if hi < words <= hi + 30 else 0
     rows.append({"key": "conciseness", "label": "Conciseness", "max": 5, "score": conc, "method": "code",
                  "reason": f"{words} words"})
 

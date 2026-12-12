@@ -43,6 +43,13 @@ class Settings(BaseSettings):
     # Seconds to wait before retrying a homepage that timed out or failed at the network level.
     research_retry_delay: float = 3.0
 
+    # Public URL of the web app (the Next.js server). Used for the Google OAuth redirect URI, which goes through
+    # the /api proxy, and to return the browser to the Integrations page afterwards.
+    app_public_url: str = Field(default="http://localhost:3000", alias="APP_PUBLIC_URL")
+    # Mailbox sync and follow-up scheduler periods (Celery beat), in seconds.
+    mail_sync_seconds: int = Field(default=300, alias="MAIL_SYNC_SECONDS")
+    followup_tick_seconds: int = Field(default=900, alias="FOLLOWUP_TICK_SECONDS")
+
     # Intake limits
     intake_max_rows: int = 500
     intake_max_bytes: int = 2 * 1024 * 1024

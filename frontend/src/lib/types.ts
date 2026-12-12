@@ -263,6 +263,9 @@ export interface Integration {
   secret_hints: Record<string, string>;
   last_checked_at: string | null;
   last_error: string | null;
+  oauth: boolean;
+  oauth_connected: boolean;
+  oauth_redirect_uri: string | null;
 }
 
 export interface AuditEntry {
@@ -399,4 +402,88 @@ export interface DraftDetail extends Omit<DraftSummary, "contact"> {
   contact: { id: string; full_name: string; title: string; email: string | null; email_status: EmailStatus; score: number };
   alternatives: { id: string; full_name: string; title: string; email: string | null; email_status: EmailStatus; rank: ContactRank }[];
   run: { id: string; status: string; error: string | null } | null;
+  send_check: { ok: boolean; reasons: string[]; mailbox: string | null };
+  message: { id: string; status: MessageStatus; error: string | null; occurred_at: string } | null;
+  thread_id: string | null;
+}
+
+// ---------------------------------------------------------------- M5: mailbox, conversations, follow-ups
+export type MessageStatus = "sending" | "sent" | "failed" | "received";
+export type ThreadStatus = "active" | "needs_attention" | "interested" | "meeting_booked" | "not_interested" | "opted_out" | "bounced" | "closed";
+export type ReplyLabel = "interested" | "meeting_request" | "question" | "not_now" | "not_interested" | "opt_out" | "referral" | "out_of_office" | "auto_reply" | "bounce" | "unclear";
+export type FollowUpStatus = "scheduled" | "drafted" | "sent" | "cancelled";
+
+export interface Mailbox {
+  connected: boolean;
+  account: string | null;
+  sent_today: number;
+  daily_limit: number;
+  timezone: string;
+  last_sync: { at: string; threads: number; inbound: number; bounces: number; reconciled: number; errors: string[] } | null;
+  unknown_outcomes: number;
+}
+
+export interface ReplyClassificationView {
+  id: string;
+  label: ReplyLabel;
+  confidence: number;
+  rationale: string;
+  evidence: string[];
+  details: { return_date?: string; referral_name?: string; referral_email?: string; proposed_times?: string[] };
+  classifier: "rule" | "llm" | "human";
+  model: string | null;
+  action: string;
+  needs_review: boolean;
+  created_at: string;
+}
+
+export interface ThreadSummary {
+  id: string;
+  subject: string;
+  status: ThreadStatus;
+  status_reason: string | null;
+  mailbox: string;
+  last_message_at: string | null;
+  last_inbound_at: string | null;
+  last_synced_at: string | null;
+  company: { id: string; domain: string; display_name: string | null };
+  contact: { id: string; full_name: string; title: string; email: string | null } | null;
+  label: ReplyClassificationView | null;
+  next_follow_up: { id: string; step: number; due_at: string; status: FollowUpStatus; draft_id: string | null } | null;
+}
+
+export interface ThreadMessage {
+  id: string;
+  direction: "outbound" | "inbound";
+  status: MessageStatus;
+  from_email: string;
+  to_email: string;
+  subject: string;
+  body_text: string;
+  occurred_at: string;
+  error: string | null;
+  manual: boolean;
+  classifications: ReplyClassificationView[];
+}
+
+export interface FollowUpView {
+  id: string;
+  step: number;
+  due_at: string;
+  status: FollowUpStatus;
+  cancel_reason: string | null;
+  error: string | null;
+  draft_id: string | null;
+}
+
+export interface ThreadDetail extends ThreadSummary {
+  messages: ThreadMessage[];
+  follow_ups: FollowUpView[];
+}
+
+export interface FollowUpItem extends FollowUpView {
+  overdue: boolean;
+  thread: { id: string; subject: string; status: ThreadStatus };
+  company: { id: string; domain: string; display_name: string | null };
+  contact: { full_name: string; title: string } | null;
 }

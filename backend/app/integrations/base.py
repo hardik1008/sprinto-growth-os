@@ -51,6 +51,7 @@ class ProviderDescriptor:
     available_from_milestone: int = 1
     health_check: Callable[[dict[str, str]], "HealthResult"] | None = None
     default_priority: int = 100
+    oauth: bool = False  # connected through an OAuth consent after the client fields are saved
 
 
 @dataclass

@@ -33,7 +33,7 @@ def test_missing_required_field(client, owner):
 
 
 def test_unavailable_provider_is_refused(client, owner):
-    r = client.put("/api/integrations/gmail", json={"values": {}})
+    r = client.put("/api/integrations/openenrich", json={"values": {"base_url": "http://localhost:9"}})
     assert r.status_code == 409
 
 

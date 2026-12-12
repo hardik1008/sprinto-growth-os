@@ -76,6 +76,11 @@ export default function DraftReviewPage() {
     },
   });
 
+  const send = useMutation({
+    mutationFn: () => api<{ message_id: string; thread_id: string | null }>(`/drafts/${id}/send`, { method: "POST" }),
+    onSettled: () => { q.refetch(); qc.invalidateQueries({ queryKey: ["drafts"] }); },
+  });
+
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   if (!d) return <Skeleton className="h-96 w-full" />;
   const needsReason = (current?.hard_failures.length ?? 0) > 0 || d.recipient_gate.verdict === "override";
@@ -87,7 +92,7 @@ export default function DraftReviewPage() {
       <Link href="/review" className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink"><ArrowLeft className="size-3.5" /> Review Studio</Link>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="mb-1.5 text-[12px] font-medium uppercase tracking-[0.12em] text-amber-600">First-touch email</p>
+          <p className="mb-1.5 text-[12px] font-medium uppercase tracking-[0.12em] text-amber-600">{d.kind === "first_touch" ? "First-touch email" : `Follow-up ${d.kind === "follow_up_1" ? 1 : 2}`}</p>
           <h1 className="font-display text-[28px] leading-tight text-ink">
             <Link href={`/companies/${d.company.id}`} className="hover:text-amber-700">{d.company.display_name ?? d.company.domain}</Link>
           </h1>
@@ -155,9 +160,28 @@ export default function DraftReviewPage() {
                   {d.status !== "rejected" && <Button variant="ghost" onClick={() => setDialog("reject")}><XCircle className="size-4" />Reject</Button>}
                 </div>
               )}
-              {d.status === "approved" && (
-                <p className="flex items-center gap-2 border-t border-line px-5 py-3 text-[12.5px] text-muted">
-                  <Send className="size-3.5" />Approved for sending. Sending happens from the connected mailbox (Gmail), which re-checks this approval, the hash and the recipient just before sending.
+              {d.status === "approved" && isCurrent && (
+                <div className="border-t border-line px-5 py-3">
+                  {d.send_check.ok ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      {operate && <Button onClick={() => send.mutate()} loading={send.isPending}><Send className="size-4" />Send from {d.send_check.mailbox}</Button>}
+                      <span className="text-[12px] text-muted">Approval, content hash, recipient, suppression and the daily limit are checked again at the moment of sending.</span>
+                    </div>
+                  ) : (
+                    <div className="text-[12.5px] text-muted">
+                      <p className="flex items-center gap-2 font-medium text-ink-2"><Send className="size-3.5" />Not sendable yet</p>
+                      <ul className="mt-1 list-disc pl-5">{d.send_check.reasons.map((r) => <li key={r}>{r}{r.includes("mailbox") && <> — <Link href="/integrations" className="underline">Integrations</Link></>}</li>)}</ul>
+                    </div>
+                  )}
+                  {d.message?.status === "failed" && <p className="mt-2 text-[12.5px] text-red-600">Last attempt failed, nothing was sent: {d.message.error}</p>}
+                  {d.message?.status === "sending" && <p className="mt-2 text-[12.5px] text-amber-700">A send was interrupted; the mailbox sync is checking whether it went out. It will not be sent twice.</p>}
+                  {send.error && <p className="mt-2 text-[12.5px] text-red-600" role="alert">{send.error.message}</p>}
+                </div>
+              )}
+              {d.status === "sent" && (
+                <p className="flex items-center gap-2 border-t border-line px-5 py-3 text-[12.5px] text-green-700">
+                  <CheckCircle2 className="size-3.5" />Sent {d.message ? formatDateTime(d.message.occurred_at) : ""}.
+                  {d.thread_id && <Link href={`/conversations/${d.thread_id}`} className="ml-1 underline">Open conversation</Link>}
                 </p>
               )}
             </Card>

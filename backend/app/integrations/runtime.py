@@ -79,3 +79,18 @@ def get_email_verifier(db: Session, workspace_id: uuid.UUID):
         if adapter:
             return adapter
     return None
+
+
+def get_google(db: Session, workspace_id: uuid.UUID):
+    """The connected Google client, or None. Requires a completed OAuth consent (a stored refresh token)."""
+    from app.integrations.providers.google import GoogleClient
+
+    row = db.scalar(select(Integration).where(Integration.workspace_id == workspace_id,
+                                              Integration.provider == "google", Integration.status.in_(USABLE)))
+    if row is None:
+        return None
+    try:
+        cfg = {**row.config, **decrypt_secrets(row.secrets_encrypted)}
+    except CredentialDecryptionError:
+        return None
+    return GoogleClient(cfg) if cfg.get("refresh_token") else None

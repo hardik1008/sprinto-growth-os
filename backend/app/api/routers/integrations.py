@@ -1,11 +1,23 @@
+import secrets as secrets_mod
+import time
 from datetime import UTC, datetime
+from urllib.parse import urlencode
 
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.api.deps import DB, Admin, Member, request_context
-from app.core.crypto import CredentialDecryptionError, decrypt_secrets, encrypt_secrets, mask_secret
+from app.core.config import get_settings
+from app.core.crypto import (
+    CredentialDecryptionError,
+    decrypt_secrets,
+    encrypt_secrets,
+    mask_secret,
+)
+from app.integrations.providers import google
 from app.integrations.registry import PROVIDERS, get_provider
 from app.models import Integration, IntegrationStatus, UsageRecord
 from app.services.audit import RequestContext, record_audit
@@ -40,6 +52,9 @@ def _describe(key: str, row: Integration | None) -> dict:
         "secret_hints": row.secret_hints if row else {},
         "last_checked_at": row.last_checked_at if row else None,
         "last_error": row.last_error if row else None,
+        "oauth": d.oauth,
+        "oauth_connected": bool(row and d.oauth and "refresh_token" in (row.secret_hints or {})),
+        "oauth_redirect_uri": oauth_redirect_uri() if d.oauth else None,
     }
 
 
@@ -73,6 +88,11 @@ def configure(key: str, body: ConfigureIn, member: Admin, db: DB, ctx: RequestCo
         existing_secrets = {}  # unreadable secrets must be re-entered; required-field check below enforces it
 
     config, secrets = dict(row.config) if row else {}, dict(existing_secrets)
+    if d.oauth and ((body.values.get("client_id") or "").strip() not in ("", config.get("client_id"))
+                    or (body.values.get("client_secret") or "").strip()):
+        # A different OAuth client invalidates the consent: the account must be connected again.
+        secrets.pop("refresh_token", None)
+        config.pop("account_email", None)
     for f in d.fields:
         val = (body.values.get(f.key) or "").strip()
         if val:
@@ -99,6 +119,67 @@ def configure(key: str, body: ConfigureIn, member: Admin, db: DB, ctx: RequestCo
                  after={"provider": key, "fields_set": sorted(k for k, v in body.values.items() if v)}, ctx=ctx)
     db.commit()
     return _describe(key, row)
+
+
+# ---------------------------------------------------------------- Google OAuth (M5)
+STATE_TTL = 600
+
+
+def oauth_redirect_uri() -> str:
+    return get_settings().app_public_url.rstrip("/") + "/api/integrations/google/oauth/callback"
+
+
+def _back(result: str, message: str | None = None) -> RedirectResponse:
+    q = urlencode({"google": result, **({"message": message[:300]} if message else {})})
+    return RedirectResponse(f"{get_settings().app_public_url.rstrip('/')}/integrations?{q}", status_code=303)
+
+
+@router.get("/google/oauth/start")
+def google_oauth_start(member: Admin, db: DB) -> dict:
+    row = _row(db, member.workspace_id, "google")
+    if row is None or not row.config.get("client_id"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Save the OAuth client ID and secret first.")
+    state = jwt.encode({"ws": str(member.workspace_id), "user": str(member.user_id), "purpose": "google_oauth",
+                        "nonce": secrets_mod.token_urlsafe(12), "exp": int(time.time()) + STATE_TTL},
+                       get_settings().secret_key, algorithm="HS256")
+    return {"url": google.auth_url(row.config["client_id"], oauth_redirect_uri(), state)}
+
+
+@router.get("/google/oauth/callback", include_in_schema=False)
+def google_oauth_callback(member: Admin, db: DB, ctx: RequestContext = Depends(request_context),
+                          state: str = "", code: str = "", error: str = "") -> RedirectResponse:
+    try:
+        claims = jwt.decode(state, get_settings().secret_key, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        return _back("error", "The sign-in link expired or was tampered with. Start again.")
+    # The consent must come back to the same signed-in admin and workspace that started it.
+    if (claims.get("purpose") != "google_oauth" or claims.get("ws") != str(member.workspace_id)
+            or claims.get("user") != str(member.user_id)):
+        return _back("error", "This consent was started by a different user or workspace.")
+    if error or not code:
+        return _back("error", f"Google did not grant access: {error or 'no code returned'}.")
+    row = _row(db, member.workspace_id, "google")
+    if row is None:
+        return _back("error", "Save the OAuth client first.")
+    try:
+        stored = decrypt_secrets(row.secrets_encrypted)
+        tokens = google.exchange_code(row.config["client_id"], stored.get("client_secret", ""), code,
+                                      oauth_redirect_uri())
+        stored["refresh_token"] = tokens["refresh_token"]
+        profile = google.GoogleClient({**row.config, **stored}).profile()
+    except (CredentialDecryptionError, google.GoogleError) as exc:
+        row.status, row.last_error = IntegrationStatus.error, str(exc)
+        db.commit()
+        return _back("error", str(exc))
+    row.secrets_encrypted = encrypt_secrets(stored)
+    row.secret_hints = {k: mask_secret(v) for k, v in stored.items()}
+    row.config = {**row.config, "account_email": profile.get("emailAddress", "").lower()}
+    row.status, row.last_error, row.last_checked_at = IntegrationStatus.connected, None, datetime.now(UTC)
+    record_audit(db, workspace_id=member.workspace_id, actor_user_id=member.user_id, action="integration.oauth_connected",
+                 entity_type="integration", entity_id=row.id,
+                 after={"provider": "google", "account": row.config["account_email"]}, ctx=ctx)
+    db.commit()
+    return _back("connected")
 
 
 @router.post("/{key}/test")

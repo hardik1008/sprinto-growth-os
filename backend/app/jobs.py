@@ -1,6 +1,7 @@
 """Background jobs (Celery + Redis, ADR-0004).
 
 Run a worker with:  celery -A app.jobs worker --loglevel=INFO --concurrency=2
+Run the scheduler:  celery -A app.jobs beat --loglevel=INFO   (mailbox sync and follow-ups, from Milestone 5)
 """
 
 from __future__ import annotations
@@ -149,3 +150,91 @@ def enqueue_research(run_id: uuid.UUID) -> None:
 
 def queued_or_running(status: RunStatus) -> bool:
     return status in (RunStatus.queued, RunStatus.running)
+
+
+# ---------------------------------------------------------------- mailbox and follow-ups (M5)
+celery_app.conf.beat_schedule = {
+    "mail-sync-all": {"task": "mail.sync_all", "schedule": float(_settings.mail_sync_seconds)},
+    "followups-tick-all": {"task": "followups.tick_all", "schedule": float(_settings.followup_tick_seconds)},
+}
+
+
+def _google_workspaces(db) -> list[uuid.UUID]:
+    from app.models import Integration, IntegrationStatus
+
+    return list(db.scalars(select(Integration.workspace_id).where(
+        Integration.provider == "google", Integration.status.in_((IntegrationStatus.connected,
+                                                                  IntegrationStatus.configured)))))
+
+
+@celery_app.task(name="mail.sync")
+def mail_sync_task(workspace_id: str) -> dict:
+    from app.integrations.runtime import get_google
+    from app.services.outreach.sync import sync_workspace
+
+    db = get_sessionmaker()()
+    try:
+        ws_id = uuid.UUID(workspace_id)
+        mailer = get_google(db, ws_id)
+        if mailer is None:
+            return {"skipped": "no mailbox"}
+        stats = sync_workspace(db, ws_id, mailer, get_llm(db, ws_id))
+        _record_sync(db, ws_id, stats)
+        return stats.__dict__
+    finally:
+        db.close()
+
+
+def _record_sync(db, ws_id, stats) -> None:
+    from datetime import UTC, datetime
+
+    from app.models import Workspace
+
+    ws = db.get(Workspace, ws_id)
+    ws.settings = {**(ws.settings or {}), "mailbox_sync": {
+        "at": datetime.now(UTC).isoformat(), "threads": stats.threads, "inbound": stats.inbound,
+        "bounces": stats.bounces, "reconciled": stats.reconciled, "errors": stats.errors[:5]}}
+    db.commit()
+
+
+@celery_app.task(name="mail.sync_all")
+def mail_sync_all_task() -> None:
+    db = get_sessionmaker()()
+    try:
+        for ws_id in _google_workspaces(db):
+            mail_sync_task.delay(str(ws_id))
+    finally:
+        db.close()
+
+
+@celery_app.task(name="followups.tick")
+def followups_tick_task(workspace_id: str) -> dict:
+    from app.services.learning import active_rule_texts
+    from app.services.outreach.followups import tick
+
+    db = get_sessionmaker()()
+    try:
+        ws_id = uuid.UUID(workspace_id)
+        return tick(db, ws_id, get_llm(db, ws_id), rules=active_rule_texts(db, ws_id)).__dict__
+    finally:
+        db.close()
+
+
+@celery_app.task(name="followups.tick_all")
+def followups_tick_all_task() -> None:
+    from app.models import FollowUpStatus, FollowUpTask
+
+    db = get_sessionmaker()()
+    try:
+        for ws_id in set(db.scalars(select(FollowUpTask.workspace_id).where(
+                FollowUpTask.status == FollowUpStatus.scheduled))):
+            followups_tick_task.delay(str(ws_id))
+    finally:
+        db.close()
+
+
+def enqueue_mail_sync(workspace_id: uuid.UUID) -> None:
+    try:
+        mail_sync_task.apply_async(args=[str(workspace_id)], retry=False)
+    except OperationalError as exc:
+        raise JobQueueUnavailable(str(exc)) from exc

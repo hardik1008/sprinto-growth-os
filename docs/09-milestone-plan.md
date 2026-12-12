@@ -120,3 +120,32 @@ Every company now reaches the same decision on repeat runs (in M2, Rocketlane ga
 **Known limitations:**
 * Spyne produced no decision-maker on this run (it found two on the previous one), so no draft. People extraction still varies between runs on sites that serve another language.
 * Problem relevance often lands on "plausible link" (8/15) when the evidence is product work rather than a stated compliance need. That is a fair score, not a bug.
+
+## Milestone 5 review notes (completed)
+
+**Built:**
+* **Google connection** (`providers/google.py`): one OAuth consent for gmail.send, gmail.readonly, calendar.freebusy and calendar.events. The client ID/secret and refresh token are encrypted. The OAuth `state` is a signed JWT bound to the admin and workspace that started it. Changing the OAuth client drops the stored consent.
+* **Agent 11, sending** (`outreach/send.py`): the only send path. It re-checks everything at send time: the approval hash of the current version, the recipient gate (an unverified address needs the approval's recorded reason), suppression of address or domain, thread state for follow-ups, the daily limit in the workspace time zone, and the connected mailbox. The outbound row and its idempotency key `sha256("send:" + version_id)` and RFC Message-ID are committed *before* Gmail is called. A repeat click returns the same message. A send interrupted mid-call is never resent blindly: the mailbox sync looks it up by `rfc822msgid:` and marks it sent or failed. Messages carry `List-Unsubscribe`. Follow-ups go in the same thread with `In-Reply-To`/`References`.
+* **Mailbox sync** (Celery beat, every 5 min, or Sync now): new messages in open threads, emails a person wrote directly in Gmail (recorded, not classified), bounce notices matched to our recipients, and reconciliation of interrupted sends.
+* **Agent 12, replies** (`outreach/replies.py`): quoted history is stripped. Rules decide bounces, auto-replies and out-of-office (with a written return date), and explicit opt-outs (including a short "no thanks"). The model classifies the rest, and its quotes must appear verbatim. Confidence < 0.6 or no verifiable quote → a person. Actions are fixed in code:
+  * Opt-out: suppress at once, stop all follow-ups. A person's relabel cannot undo this.
+  * Bounce: address invalid and suppressed.
+  * Out-of-office: follow-ups postponed past the return date.
+  * Interested or meeting request: follow-ups stop, thread goes to scheduling (M6).
+  * Question, referral, not now or unclear: a person handles it.
+  * With no model connected, a person reads every reply.
+* **Agent 13, follow-ups** (`outreach/followups.py`): scheduled when the first email is sent (default +3 and +7 days, moved to a working day at 10:30 local). When due, and only while the thread is active, the address is not suppressed and the previous step is settled, a follow-up is drafted into Review Studio. It is not sent. Drafting uses its own prompt (new angle, 25–90 words, final step says so), keeps the subject, and adds the hard failure `repeats_previous`.
+* UI: Connect Google account (with the redirect URI to register), Send button with every blocking reason, Conversations list and thread view (quotes, actions, label correction, close), Follow-ups page, mailbox bar (sent today / limit, last sync, unknown outcomes).
+* Compose: `worker` and `beat` services.
+
+**Verified:** 174 backend tests with a fake Gmail:
+* send only after approval; once per version
+* edit blocks send; suppression, daily limit and Gmail refusal (retry allowed)
+* interrupted send reconciled, not resent
+* opt-out suppresses and cannot be relabelled away
+* model labels keep only verified quotes; low confidence goes to a person; no model → a person
+* out-of-office postpones; bounce marks the address invalid, only once
+* follow-up drafted, approved and sent in-thread; a later reply cancels step 2; a repeated first email is flagged
+* OAuth state forgery refused; connect flow end to end
+
+**Not verified live:** no Google OAuth client is available in this environment, so Gmail and Calendar calls follow Google's documented REST API but have not been run against a real mailbox. Connect one on the Integrations page to try it; the connection test reads the mailbox profile and sends nothing.

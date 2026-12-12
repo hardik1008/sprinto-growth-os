@@ -509,7 +509,7 @@ class EmailDraft(IdMixin, TimestampMixin, Base):
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
     contact_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("contacts.id", ondelete="CASCADE"))
     campaign_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("campaigns.id", ondelete="SET NULL"))
-    thread_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))  # set for follow-ups (M5)
+    thread_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("email_threads.id", ondelete="SET NULL"))  # follow-ups
     kind: Mapped[DraftKind] = mapped_column(_enum(DraftKind, "draft_kind"), nullable=False)
     status: Mapped[DraftStatus] = mapped_column(_enum(DraftStatus, "draft_status"), nullable=False)
     current_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
@@ -565,3 +565,119 @@ class Approval(IdMixin, Base):
 
     __table_args__ = (Index("uq_approvals_active", "draft_version_id", unique=True,
                             postgresql_where=text("revoked_at IS NULL")),)
+
+
+# ---------------------------------------------------------------- communication (M5)
+class ThreadStatus(str, enum.Enum):
+    active = "active"  # sent, waiting for a reply; follow-ups may run
+    needs_attention = "needs_attention"  # a reply that a person must handle (question, referral, unclear)
+    interested = "interested"  # positive reply: scheduling takes over
+    meeting_booked = "meeting_booked"
+    not_interested = "not_interested"
+    opted_out = "opted_out"
+    bounced = "bounced"
+    closed = "closed"
+
+
+class MessageDirection(str, enum.Enum):
+    outbound = "outbound"
+    inbound = "inbound"
+
+
+class MessageStatus(str, enum.Enum):
+    sending = "sending"  # recorded before the provider call; left here only if the outcome is unknown
+    sent = "sent"
+    failed = "failed"  # the provider refused it: nothing was sent
+    received = "received"
+
+
+class ReplyLabel(str, enum.Enum):
+    interested = "interested"
+    meeting_request = "meeting_request"
+    question = "question"
+    not_now = "not_now"
+    not_interested = "not_interested"
+    opt_out = "opt_out"
+    referral = "referral"  # "talk to X instead"
+    out_of_office = "out_of_office"
+    auto_reply = "auto_reply"
+    bounce = "bounce"
+    unclear = "unclear"
+
+
+class FollowUpStatus(str, enum.Enum):
+    scheduled = "scheduled"
+    drafted = "drafted"  # draft created, waiting for approval in Review Studio
+    sent = "sent"
+    cancelled = "cancelled"
+
+
+class EmailThread(IdMixin, TimestampMixin, Base):
+    __tablename__ = "email_threads"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("contacts.id", ondelete="SET NULL"))
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("campaigns.id", ondelete="SET NULL"))
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, server_default="google")
+    provider_thread_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    mailbox: Mapped[str] = mapped_column(String(320), nullable=False)
+    subject: Mapped[str] = mapped_column(String(300), nullable=False)
+    status: Mapped[ThreadStatus] = mapped_column(_enum(ThreadStatus, "thread_status"), nullable=False)
+    status_reason: Mapped[str | None] = mapped_column(Text)
+    last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (UniqueConstraint("workspace_id", "provider_thread_id"),)
+
+
+class EmailMessage(IdMixin, Base):
+    __tablename__ = "email_messages"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    thread_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("email_threads.id", ondelete="CASCADE"), index=True)
+    direction: Mapped[MessageDirection] = mapped_column(_enum(MessageDirection, "message_direction"), nullable=False)
+    status: Mapped[MessageStatus] = mapped_column(_enum(MessageStatus, "message_status"), nullable=False)
+    # sha256(draft_version_id): one send per approved version, ever.
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), unique=True)
+    draft_version_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("draft_versions.id", ondelete="SET NULL"))
+    provider_message_id: Mapped[str | None] = mapped_column(String(200), unique=True)
+    rfc_message_id: Mapped[str | None] = mapped_column(String(500), index=True)
+    from_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    to_email: Mapped[str] = mapped_column(String(1000), nullable=False)
+    subject: Mapped[str] = mapped_column(String(500), nullable=False)
+    body_text: Mapped[str] = mapped_column(Text, nullable=False)
+    headers: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    error: Mapped[str | None] = mapped_column(Text)
+    sent_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ReplyClassification(IdMixin, Base):
+    __tablename__ = "reply_classifications"
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("email_messages.id", ondelete="CASCADE"), index=True)
+    label: Mapped[ReplyLabel] = mapped_column(_enum(ReplyLabel, "reply_label"), nullable=False)
+    confidence: Mapped[Decimal] = mapped_column(Numeric(4, 3), nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))  # verbatim quotes
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))  # return date, referral
+    classifier: Mapped[str] = mapped_column(String(16), nullable=False)  # rule | llm | human
+    model: Mapped[str | None] = mapped_column(String(120))
+    action: Mapped[str] = mapped_column(Text, nullable=False)  # what code did because of it
+    needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class FollowUpTask(IdMixin, TimestampMixin, Base):
+    __tablename__ = "follow_up_tasks"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    thread_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("email_threads.id", ondelete="CASCADE"))
+    step: Mapped[int] = mapped_column(Integer, nullable=False)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    status: Mapped[FollowUpStatus] = mapped_column(_enum(FollowUpStatus, "follow_up_status"), nullable=False)
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+    draft_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("email_drafts.id", ondelete="SET NULL"))
+    error: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (UniqueConstraint("thread_id", "step"),)

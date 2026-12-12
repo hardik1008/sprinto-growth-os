@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -183,6 +183,20 @@ Hard rules:
 - `claims`: list every factual statement in the email (about them or about Sprinto) with the refs it rests on.
 """
 
+FOLLOWUP_SYSTEM = f"""You write a short follow-up to a B2B email from Sprinto (compliance automation) that has had no reply.
+{UNTRUSTED_RULES}
+
+Hard rules:
+- Use ONLY the hooks (E#) and approved Sprinto statements (P#) given. Do not add facts, numbers, customer names,
+  results or product capabilities that are not in them. Never claim they read, opened or forwarded the earlier email.
+- Add ONE new reason to talk, preferably from a hook the earlier email did not use. Do not repeat its sentences.
+- You may refer briefly to the earlier note ("my note last week"); do not apologise or guilt them.
+- If this is the final follow-up, say so plainly and make it easy to say no.
+- 25–90 words in `message`, plain text. Start with "Hi <first name>,". End with exactly one short question about a
+  call of the stated length. No signature — it is appended automatically.
+- `claims`: list every factual statement with the refs it rests on.
+"""
+
 JUDGE_SYSTEM = f"""You review a sales email against a rubric. You do not rewrite it.
 {UNTRUSTED_RULES}
 
@@ -237,12 +251,18 @@ class EvalContext:
     product_claims: dict[str, str]
     positioning_texts: list[str]
     others: list[str]
+    previous: list[str] = field(default_factory=list)  # follow-ups: our earlier messages in the thread
+
+    @property
+    def follow_up(self) -> bool:
+        return bool(self.previous)
 
 
 def _eval_ctx(db: Session, draft: EmailDraft) -> EvalContext:
     pc, rows = _claims_ctx(db, draft.workspace_id)
     return EvalContext(evidence=_evidence_ctx(draft.brief), product_claims=pc,
-                       positioning_texts=[r.statement for r in rows], others=_other_bodies(db, draft))
+                       positioning_texts=[r.statement for r in rows], others=_other_bodies(db, draft),
+                       previous=[p["body"] for p in draft.brief.get("previous", [])])
 
 
 def judge_draft(llm, ec: EvalContext, contact: Contact, subject: str, message: str, claims: list[dict],
@@ -252,6 +272,8 @@ def judge_draft(llm, ec: EvalContext, contact: Contact, subject: str, message: s
               + "\n".join(f"{k}: {v}" for k, v in ec.evidence.items())
               + "\n</evidence>\n\n# Approved Sprinto statements\n"
               + "\n".join(f"{k}: {v}" for k, v in ec.product_claims.items())
+              + (("\n\n# Earlier emails we sent in this thread (referring to them is NOT a prior conversation)\n"
+                  + "\n---\n".join(ec.previous)) if ec.previous else "")
               + f"\n\n# Email\nSubject: {subject}\n\n{message}\n\n# Listed claims\n{claim_lines or '(none)'}")
     res: ProviderResult = llm.structured(system=JUDGE_SYSTEM, prompt=prompt, schema=JudgeOut, task="draft_judge")
     _log_usage(db, workspace_id, run_id, llm.key, res)
@@ -267,7 +289,8 @@ def evaluate_message(ec: EvalContext, contact: Contact, to_email: str | None, su
     return evaluate(DraftUnderTest(
         to_email=to_email, contact_email=contact.email, contact_first_name=contact.full_name.split()[0],
         subject=subject, body=message, claims=claims, evidence=ec.evidence, product_claims=ec.product_claims,
-        other_drafts=ec.others, positioning_texts=ec.positioning_texts), judge)
+        other_drafts=ec.others, positioning_texts=ec.positioning_texts, previous_bodies=ec.previous,
+        min_words=25 if ec.follow_up else 50, max_words=90 if ec.follow_up else 120), judge)
 
 
 def _next_version_no(db: Session, draft_id) -> int:
@@ -313,15 +336,22 @@ def generate(db: Session, draft: EmailDraft, llm, *, run: AgentRun | None, rec: 
             + "\n".join(f"{k}: {v}" for k, v in ec.product_claims.items())
             + ("\n\n# Team writing rules (approved by the Growth Lead)\n" + "\n".join(f"- {r}" for r in rules)
                if rules else "")
+            + (("\n\n# Earlier emails we sent in this thread, no reply yet"
+                + (" (this is the FINAL follow-up)" if brief.get("final") else "") + "\n"
+                + "\n---\n".join(f"Subject: {p['subject']}\n{p['body']}" for p in brief.get("previous", [])))
+               if ec.follow_up else "")
             + (f"\n\n# Fix these problems from the previous attempt / reviewer instruction\n{feedback}" if feedback else "")
         )
-        res: ProviderResult = llm.structured(system=DRAFT_SYSTEM, prompt=prompt, schema=DraftOut, task="email_draft")
+        res: ProviderResult = llm.structured(system=FOLLOWUP_SYSTEM if ec.follow_up else DRAFT_SYSTEM, prompt=prompt,
+                                             schema=DraftOut, task="email_followup" if ec.follow_up else "email_draft")
         _log_usage(db, draft.workspace_id, run.id if run else None, llm.key, res)
         if not res.ok:
             if best is not None:
                 break
             raise DraftingBlocked(f"Drafting failed: {res.error}")
         out: DraftOut = res.data
+        if ec.follow_up:  # follow-ups stay in the thread under the original subject
+            out.subject = brief["subject"]
         claims = [{"text": c.text[:500], "refs": [r.strip() for r in c.refs][:6]} for c in out.claims][:12]
         message = out.message.strip()
         verdict, jerr = judge_draft(llm, ec, contact, out.subject, message, claims, db, draft.workspace_id,

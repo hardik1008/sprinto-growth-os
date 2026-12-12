@@ -39,10 +39,10 @@ Legend: **PK**, FK →, U = unique, IX = index. ✅ = created in Milestone 1 mig
 ## Communication
 | Table | Key columns | Constraints |
 |---|---|---|
-| M5 `email_threads` | workspace_id →, company_id →, contact_id →, provider_thread_id, status | U(workspace_id, provider_thread_id) |
-| M5 `email_messages` | thread_id →, direction(in/out), provider_message_id, idempotency_key, draft_version_id →, from, to, subject, body_text, sent_at/received_at, headers JSONB (subset) | **U(idempotency_key)**, U(provider_message_id) |
-| M5 `reply_classifications` | message_id →, label, confidence, rationale, evidence_spans JSONB, classifier(rule/llm), model, decided_action, reviewed_by → | |
-| M5 `follow_up_tasks` | thread_id →, step, due_at, status enum(scheduled, awaiting_approval, sent, cancelled), cancel_reason, draft_id → | U(thread_id, step) |
+| ✅ `email_threads` | workspace_id →, company_id →, contact_id →, campaign_id →, provider, provider_thread_id, mailbox, subject, status enum(active, needs_attention, interested, meeting_booked, not_interested, opted_out, bounced, closed), status_reason, last_message_at, last_inbound_at, last_synced_at | U(workspace_id, provider_thread_id) |
+| ✅ `email_messages` | workspace_id →, thread_id →, direction enum(outbound, inbound), status enum(sending, sent, failed, received), idempotency_key = sha256("send:" + draft_version_id), draft_version_id →, provider_message_id, rfc_message_id, from_email, to_email, subject, body_text, headers JSONB (allow-listed subset), error, sent_by →, occurred_at | **U(idempotency_key)**, U(provider_message_id); the row is committed before Gmail is called |
+| ✅ `reply_classifications` | message_id →, label enum(interested, meeting_request, question, not_now, not_interested, opt_out, referral, out_of_office, auto_reply, bounce, unclear), confidence, rationale, evidence JSONB (verbatim quotes, checked), details JSONB (return date, referral, proposed times), classifier (rule/llm/human), model, action (what code did), needs_review, created_by → | history kept; latest wins |
+| ✅ `follow_up_tasks` | workspace_id →, thread_id →, step, due_at, status enum(scheduled, drafted, sent, cancelled), cancel_reason, draft_id →, error | U(thread_id, step) |
 | M6 `meetings` | workspace_id →, thread_id →, contact_id →, provider_event_id, starts_at, ends_at, tz, status, idempotency_key | U(idempotency_key), U(provider_event_id) |
 | ✅ `suppression_list` | workspace_id →, email (lower), domain, reason enum(unsubscribe, bounce, manual, complaint), source_message_id, created_by → | U(workspace_id, email) |
 

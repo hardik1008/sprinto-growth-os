@@ -1,7 +1,7 @@
 """Catalogue of supported providers. Adding a provider = adding a descriptor + adapter here."""
 
 from app.integrations.base import Capability, ConfigField, ProviderDescriptor
-from app.integrations.providers import health
+from app.integrations.providers import google, health
 
 API_KEY = ConfigField("api_key", "API key", secret=True)
 PRICE_FIELDS = (
@@ -121,28 +121,26 @@ PROVIDERS: dict[str, ProviderDescriptor] = {
             default_priority=10,
         ),
         ProviderDescriptor(
-            key="gmail",
-            name="Gmail",
-            capabilities=(Capability.mail,),
-            description="Sends approved emails and reads replies via Google OAuth.",
-            fields=(),
-            docs_url="https://developers.google.com/gmail/api",
-            cost_note="Free within Google API quotas.",
+            key="google",
+            name="Google (Gmail + Calendar)",
+            capabilities=(Capability.mail, Capability.calendar),
+            description="Sends approved emails from your mailbox, reads replies and bounces, finds free slots and "
+                        "books calls. One OAuth consent; the refresh token is stored encrypted.",
+            fields=(
+                ConfigField("client_id", "OAuth client ID",
+                            help="Google Cloud console → APIs & Services → Credentials → OAuth client (Web). "
+                                 "Enable the Gmail and Calendar APIs."),
+                ConfigField("client_secret", "OAuth client secret", secret=True,
+                            help="Add the redirect URI shown below to the client's authorised redirect URIs."),
+            ),
+            docs_url="https://developers.google.com/gmail/api/guides",
+            cost_note="Free within Google API quotas. Gmail sending limits apply (about 2,000/day on Workspace, "
+                      "500/day on personal accounts); this app's own daily limit is lower.",
             licence="Google API",
-            health_check_note="Not available yet.",
-            available_from_milestone=5,
-        ),
-        ProviderDescriptor(
-            key="google_calendar",
-            name="Google Calendar",
-            capabilities=(Capability.calendar,),
-            description="Finds free 30-minute slots and books introductory calls.",
-            fields=(),
-            docs_url="https://developers.google.com/calendar/api",
-            cost_note="Free within Google API quotas.",
-            licence="Google API",
-            health_check_note="Not available yet.",
-            available_from_milestone=6,
+            health_check_note="Refreshes the access token and reads the mailbox profile (no email is sent).",
+            health_check=google.check_google,
+            oauth=True,
+            default_priority=10,
         ),
         ProviderDescriptor(
             key="twenty",
