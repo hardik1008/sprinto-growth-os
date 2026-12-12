@@ -78,12 +78,12 @@ Transitions are validated in code (`ALLOWED_TRANSITIONS` map). Every transition 
 * Records Gmail message id, thread id, sent_at.
 
 ### Agent 12 — Reply Intelligence (M5)
-* Classes: interested, interested_with_question, not_interested, referral, out_of_office, unsubscribe, bounce, wrong_product, ambiguous.
+* Classes: interested, interested_with_question, not_interested_hard, not_interested_soft (→ one approved case-study follow-up, see doc 11 §3.2), referral, out_of_office, unsubscribe, bounce, wrong_product, ambiguous.
 * Deterministic pre-classifiers first: bounce (DSN headers / mailer-daemon), auto-reply (`Auto-Submitted`, `X-Autoreply`), explicit unsubscribe phrases → immediate suppression **before** any LLM call.
 * LLM classification with calibrated confidence; action rules: unsubscribe/bounce act immediately; not_interested stops cadence; interested → propose slots (human confirms initially); ambiguous or confidence < 0.7 → human queue.
 
 ### Agent 13 — Follow-up (M5)
-* Default cadence: +4 business days, then +7 business days (Asia/Kolkata calendar, configurable). Stop conditions checked **immediately before send** by re-reading the Gmail thread. Follow-ups require human approval initially (same hash-binding).
+* Default cadence: +3 business days (whiteboard), then +7 business days (Asia/Kolkata calendar, configurable). Stop conditions checked **immediately before send** by re-reading the Gmail thread. Follow-ups require human approval initially (same hash-binding).
 
 ### Agent 14 — Meeting Scheduling (M6)
 * Free/busy from Google Calendar; slots 30 min, Mon–Fri 10:00–18:00 IST; configurable buffer (default 15 min) both sides so no back-to-back; propose 3 slots across ≥ 2 days.

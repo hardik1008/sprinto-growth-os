@@ -26,7 +26,8 @@ Design documents are in [`docs/`](docs):
 [Scoring rubrics](docs/07-scoring-rubrics.md) ·
 [Security & privacy](docs/08-security-privacy.md) ·
 [Milestones, risks & open questions](docs/09-milestone-plan.md) ·
-[API](docs/10-api.md)
+[API](docs/10-api.md) ·
+[Case reconciliation](docs/11-case-reconciliation.md)
 
 ## Repository layout
 

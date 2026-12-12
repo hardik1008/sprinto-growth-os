@@ -29,6 +29,7 @@ Each milestone ends with: full test run green, architecture review notes appende
 * **Q5** Legal basis / opt-out wording for B2B outreach in target geographies (GDPR, DPDP, CAN-SPAM).
 * **Q6** Sprinto's approved product claims and brand voice guide (required before drafting — we will not invent them).
 * **Q7** Existing customer list / exclusion list source to avoid prospecting current customers.
+* **Q9–Q11** See `11-case-reconciliation.md` §5 (company sourcing, authorised sender, meaning of the ₹1 Cr target).
 * **Q8** Who besides the Growth Lead needs access, and with which roles?
 
 ## Milestone 1 review notes (completed)

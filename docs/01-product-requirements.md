@@ -4,7 +4,9 @@
 **Positioning:** An evidence-driven AI revenue-intelligence and outbound-automation platform for Sprinto's Growth Lead.
 **Status:** Draft v1 (written before Milestone 1)
 
-> **Source-of-truth note.** The brief references a *Sprinto AI Agent Development case PDF* and a *whiteboard process diagram*. Neither file was present in the project folder when this document was written. This PRD is derived from the written master instruction only. When the PDF and diagram are supplied, they must be reconciled against this document and any conflicts resolved in favour of the PDF/diagram (see `09-milestone-plan.md` → Open questions).
+> **Update:** the case PDF and whiteboard were supplied after M1; see `11-case-reconciliation.md` for the changes they drive.
+>
+> **Original note.** The brief references a *Sprinto AI Agent Development case PDF* and a *whiteboard process diagram*. Neither file was present in the project folder when this document was written. This PRD is derived from the written master instruction only. When the PDF and diagram are supplied, they must be reconciled against this document and any conflicts resolved in favour of the PDF/diagram (see `09-milestone-plan.md` → Open questions).
 
 ---
 

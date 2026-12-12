@@ -14,10 +14,10 @@ General rules
 | B2B SaaS business model | 20 | Clear B2B SaaS sold to businesses (20) · B2B software with services/hybrid (12) · B2B but not software / B2C SaaS with business tier (5) · Consumer / non-software (0) | 0.75 | 365 d |
 | Growth-stage evidence | 15 | Series A–C raised within 36 mo (15) · Seed with strong growth signals or Series D (8) · Bootstrapped with clear scale (8) · Pre-seed / public / large enterprise (2) | 0.85 | 1095 d |
 | Compliance urgency | 25 | Publicly pursuing/announcing SOC 2/ISO 27001/GDPR programme or hiring for it now (25) · Sells to regulated/enterprise buyers who demand certification, no certification visible (18) · Has trust page but gaps (e.g. SOC 2 only, expanding to EU) (12) · Mature, multiple certs, in-house GRC team (4) · No relevance (0) | 0.85 | 365 d |
-| Enterprise exposure | 15 | Named enterprise customers / enterprise plan / SSO-SAML / procurement docs (15) · Mid-market focus with upmarket moves (9) · SMB only (3) | 0.75 | 730 d |
+| Enterprise exposure | 15 | Named enterprise, **US** or **government** customers / enterprise plan / SSO-SAML / procurement docs (15) · Mid-market focus with upmarket moves (9) · SMB only (3) | 0.75 | 730 d |
 | Organisational scale | 10 | 30–500 employees (10) · 15–29 or 501–1000 (6) · < 15 or > 1000 (2) | 0.75 | 365 d |
 | Security hiring | 5 | Open security/GRC/compliance role (5) · Engineering hiring mentioning security duties (3) · None visible (0 — *known* only if careers page was retrieved) | 0.95 | 90 d |
-| Industry relevance | 5 | Fintech, healthtech, HR/payroll, data/AI infra, devtools, horizontal SaaS handling customer data (5) · Other B2B SaaS (3) · Low data sensitivity (1) | 0.75 | 730 d |
+| Industry relevance | 5 | BFSI, Healthcare, Defence, HRTech, DeepTech — per whiteboard (5) · Other B2B SaaS handling customer data (3) · Low data sensitivity (1) | 0.75 | 730 d |
 | Growth signals | 5 | Recent launches, new regions, headcount growth, notable partnerships within 12 mo (5) · Some (3) · None (0) | 0.75 | 365 d |
 
 **Hard rejection gates** (→ `not_qualified` regardless of score): not a B2B company (B2B criterion anchor = 0 with reliability ≥ 0.85); company is itself a direct compliance-automation competitor; domain unreachable *and* no third-party evidence the company exists; company is on workspace exclusion/suppression list.
@@ -31,11 +31,11 @@ General rules
 | Signal | Max | Full-score example | Freshness window |
 |---|---|---|---|
 | Explicit compliance requirement | 30 | Public statement "pursuing SOC 2 Type II", RFP/security questionnaire language, customer-required cert mention | 180 d |
-| Audit preparation | 25 | Hiring auditors/consultants, "SOC 2 in progress" on trust page, Vanta/Drata-style trust portal launching | 180 d |
+| Audit preparation | 25 | **Existing certificate/report expiring within 6 months** (e.g. ISO 27001 "valid until" on trust page); hiring auditors/consultants; "SOC 2 in progress" on trust page | 180 d |
 | Security/compliance hiring | 15 | Open GRC/Security/Compliance role | 90 d |
-| Enterprise customer activity | 15 | New enterprise logos, enterprise tier launch, SSO/SCIM launch | 365 d |
-| International expansion | 10 | EU/UK/US entity, office or GTM hire (GDPR / regional demands) | 365 d |
-| Funding / growth trigger | 5 | Funding round within 12 mo | 365 d |
+| Enterprise customer activity | 15 | News of a (potential) enterprise client, new enterprise logos, enterprise tier, SSO/SCIM launch | 365 d |
+| International expansion | 10 | US clients, EU/UK/US entity, office or GTM hire (GDPR / regional demands) | 365 d |
+| Funding / growth trigger | 5 | Funding round within 12 mo, or public signs of an active raise ("looking to raise") | 365 d |
 
 Bands: ≥ 60 **high**, 35–59 **medium**, < 35 **low**, coverage < 40% **unknown**. Each signal stored in `buying_signals` with evidence and freshness. Intent never changes the ICP decision; it orders the review queue and informs the email angle.
 
@@ -68,6 +68,8 @@ Primary = highest ≥ 60 with identity ≥ 3 and employment > 0. Ties → higher
 **Hard failures (override score, block approval button until resolved or explicitly overridden with reason):** unsupported factual claim; wrong person (name ≠ contact); wrong recipient (address ≠ contact's verified email); false product claim (not in the approved claims library); fake personalisation (implies a meeting, conversation, or reading private material); unsupported compliance assumption (e.g. "since you're failing your SOC 2 audit").
 
 **Approved product claims library:** maintained in Settings by an admin; seeded empty — the Growth Lead must enter Sprinto's approved statements (we do not invent Sprinto marketing claims). Drafting is blocked with a clear message until at least one claim exists.
+
+**Uniqueness check** (case: "could not have been sent to anyone else on the list"): see `11-case-reconciliation.md` §3.4.
 
 Target ≥ 90. LLM-judged dimensions use a separate evaluation call with the rubric and the evidence, and record the model and prompt version.
 

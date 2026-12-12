@@ -62,6 +62,8 @@ Format: Context → Decision → Consequences. Status is *Accepted* unless noted
 
 ## ADR-0010 — Gmail and Google Calendar via OAuth 2.0 (M5/M6)
 
+**Rejected alternative: Resend** (named on the whiteboard). Its Acceptable Use Policy prohibits cold outreach and requires opted-in recipients, so it cannot be used for first-touch prospecting.
+
 **Decision.** Google OAuth (offline access) per connected mailbox; refresh tokens encrypted at rest; minimum scopes (`gmail.send`, `gmail.readonly` or `gmail.modify` for thread labelling, `calendar.events`, `calendar.freebusy`). Reply ingestion by Gmail `history` polling (push via Pub/Sub optional). Note: sensitive/restricted Gmail scopes require Google app verification for external users — an internal (Workspace) OAuth app avoids this for Sprinto's own domain.
 
 ## ADR-0011 — CRM is provider-agnostic; no default provider
