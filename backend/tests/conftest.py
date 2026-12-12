@@ -8,6 +8,9 @@ os.environ["DATABASE_URL"] = os.environ.get(
 os.environ.setdefault("APP_SECRET_KEY", "test-secret-key-that-is-long-enough-1234567890")
 os.environ.setdefault("APP_ENCRYPTION_KEY", "ZmDfcTF7_60GrrY167zsiPd67pEvs0aGOv2oasOM1Pg=")
 os.environ["ALLOW_OPEN_REGISTRATION"] = "false"
+# Rate limits are exercised by their own test (which sets them); off by default so tests are not order-dependent.
+os.environ.setdefault("RATE_LIMIT_WRITES_PER_MINUTE", "0")
+os.environ.setdefault("RATE_LIMIT_EXPENSIVE_PER_MINUTE", "0")
 assert "sgos_test" in os.environ["DATABASE_URL"] or os.environ.get("ALLOW_NON_TEST_DB") == "1", (
     "Refusing to run tests against a non-test database"
 )

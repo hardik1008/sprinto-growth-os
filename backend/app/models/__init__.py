@@ -774,3 +774,53 @@ class CrmLink(IdMixin, TimestampMixin, Base):
     external_id: Mapped[str] = mapped_column(String(200), nullable=False)
 
     __table_args__ = (UniqueConstraint("workspace_id", "provider", "entity_type", "entity_id"),)
+
+
+# ---------------------------------------------------------------- M7: learning
+class LearningRuleStatus(str, enum.Enum):
+    proposed = "proposed"  # waiting for a person; never used in drafting
+    active = "active"  # used in drafting prompts
+    retired = "retired"  # switched off by a person (can be re-activated: rollback)
+    rejected = "rejected"  # a person said no; re-proposed only on new evidence
+
+
+class LearningExample(IdMixin, Base):
+    """One approved draft whose text a reviewer changed: the agent's last version vs the approved version."""
+
+    __tablename__ = "learning_examples"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    draft_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("email_drafts.id", ondelete="CASCADE"))
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"))
+    draft_kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    original_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draft_versions.id", ondelete="CASCADE"))
+    edited_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("draft_versions.id", ondelete="CASCADE"),
+                                                         unique=True)
+    signals: Mapped[list] = mapped_column(JSONB, nullable=False)  # [{key, category, detail}]
+    stats: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class LearningRule(IdMixin, TimestampMixin, Base):
+    __tablename__ = "learning_rules"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    rule_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    category: Mapped[str] = mapped_column(String(40), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)  # the rule as given to the drafting model
+    proposed_text: Mapped[str] = mapped_column(Text, nullable=False)  # what the engine wrote, before any edit
+    status: Mapped[LearningRuleStatus] = mapped_column(_enum(LearningRuleStatus, "learning_rule_status"),
+                                                       nullable=False, index=True)
+    supporting_example_ids: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    evidence: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_reason: Mapped[str | None] = mapped_column(Text)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "rule_key", "version"),
+        # At most one active version per rule.
+        Index("uq_learning_rules_one_active", "workspace_id", "rule_key", unique=True,
+              postgresql_where=text("status = 'active'")),
+    )

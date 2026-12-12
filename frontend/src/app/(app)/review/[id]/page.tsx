@@ -209,6 +209,15 @@ export default function DraftReviewPage() {
                 ))}
               </ul>
             </Card>
+
+            {(v.learning_rules?.length ?? 0) > 0 && (
+              <Card>
+                <CardHeader title="Writing rules used" description="Active Learning Lab rules given to the model when this version was written." />
+                <ul className="space-y-1.5 px-5 pb-5 text-[13px]">
+                  {v.learning_rules.map((r) => <li key={r.id} className="text-ink-2"><span className="text-faint">v{r.version} · </span>{r.text}</li>)}
+                </ul>
+              </Card>
+            )}
           </div>
 
           <div className="space-y-6">

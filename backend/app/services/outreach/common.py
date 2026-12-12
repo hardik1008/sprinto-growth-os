@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -21,19 +22,31 @@ from app.models import (
 SEND_HOUR = time(10, 30)  # follow-ups become due at 10:30 local time on a working day
 
 
+def hashed_address(email: str) -> str:
+    """How an erased person's address is kept on the suppression list: enough to recognise it, not to read it."""
+    return "sha256:" + hashlib.sha256(email.strip().lower().encode()).hexdigest()
+
+
+def address_keys(email: str) -> list[str]:
+    e = email.strip().lower()
+    return [e, hashed_address(e)]
+
+
 def is_suppressed(db: Session, workspace_id, email: str | None) -> bool:
     if not email or "@" not in email:
         return False
     email = email.strip().lower()
     return db.scalar(select(Suppression.id).where(
         Suppression.workspace_id == workspace_id,
-        or_(Suppression.email == email, Suppression.domain == email.rsplit("@", 1)[1])).limit(1)) is not None
+        or_(Suppression.email.in_(address_keys(email)), Suppression.domain == email.rsplit("@", 1)[1])).limit(1)) \
+        is not None
 
 
 def suppress(db: Session, workspace_id, email: str, reason: SuppressionReason, note: str) -> bool:
     """Adds the address to the suppression list. Returns False if it was already there."""
     email = email.strip().lower()
-    if db.scalar(select(Suppression.id).where(Suppression.workspace_id == workspace_id, Suppression.email == email)):
+    if db.scalar(select(Suppression.id).where(Suppression.workspace_id == workspace_id,
+                                              Suppression.email.in_(address_keys(email)))):
         return False
     db.add(Suppression(workspace_id=workspace_id, email=email, reason=reason, note=note[:500]))
     db.flush()

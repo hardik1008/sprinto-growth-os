@@ -122,7 +122,6 @@ def enqueue_people(run_id: uuid.UUID) -> None:
 @celery_app.task(name="drafting.generate")
 def draft_task(run_id: str) -> None:
     from app.services.drafting.agent import run_drafting
-    from app.services.learning import active_rule_texts
 
     db = get_sessionmaker()()
     try:
@@ -134,7 +133,7 @@ def draft_task(run_id: str) -> None:
             RunRecorder.resume(db, run).fail("No language model is connected. Configure one on the Integrations page.")
             db.commit()
             return
-        run_drafting(db, run.id, llm, rules=active_rule_texts(db, run.workspace_id))
+        run_drafting(db, run.id, llm)  # active learning rules are loaded (and recorded) by the drafting agent
     finally:
         db.close()
 
@@ -214,13 +213,12 @@ def mail_sync_all_task() -> None:
 
 @celery_app.task(name="followups.tick")
 def followups_tick_task(workspace_id: str) -> dict:
-    from app.services.learning import active_rule_texts
     from app.services.outreach.followups import tick
 
     db = get_sessionmaker()()
     try:
         ws_id = uuid.UUID(workspace_id)
-        return tick(db, ws_id, get_llm(db, ws_id), rules=active_rule_texts(db, ws_id)).__dict__
+        return tick(db, ws_id, get_llm(db, ws_id)).__dict__
     finally:
         db.close()
 
@@ -282,3 +280,17 @@ def enqueue_crm_flush(workspace_id: uuid.UUID) -> None:
         crm_flush_task.apply_async(args=[str(workspace_id)], retry=False)
     except OperationalError as exc:
         raise JobQueueUnavailable(str(exc)) from exc
+
+
+celery_app.conf.beat_schedule["retention-purge"] = {"task": "retention.purge", "schedule": 24 * 3600.0}
+
+
+@celery_app.task(name="retention.purge")
+def retention_purge_task() -> dict:
+    from app.services.retention import purge
+
+    db = get_sessionmaker()()
+    try:
+        return purge(db).__dict__
+    finally:
+        db.close()

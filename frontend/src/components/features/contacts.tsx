@@ -9,7 +9,8 @@ import { cn, formatDate } from "@/lib/format";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, Textarea } from "@/components/ui/field";
+import { Field, Input, Textarea } from "@/components/ui/field";
+import { can, useSession } from "@/lib/session";
 
 export const emailMeta: Record<EmailStatus, { tone: Tone; label: string }> = {
   not_searched: { tone: "neutral", label: "Not searched" },
@@ -60,6 +61,15 @@ export function ContactRow({ c, canOperate, invalidate, showCompany }: {
     mutationFn: () => api(`/contacts/${c.id}/make-primary`, { method: "POST", json: { reason } }),
     onSuccess: () => { setPrimaryOpen(false); setReason(""); invalidate(); qc.invalidateQueries({ queryKey: ["contacts"] }); },
   });
+  const session = useSession();
+  const admin = can.administer(session.data?.role);
+  const [eraseOpen, setEraseOpen] = useState(false);
+  const [eraseReason, setEraseReason] = useState("");
+  const [confirmName, setConfirmName] = useState("");
+  const erase = useMutation({
+    mutationFn: () => api(`/contacts/${c.id}/erase`, { method: "POST", json: { reason: eraseReason, confirm_name: confirmName } }),
+    onSuccess: () => { setEraseOpen(false); invalidate(); qc.invalidateQueries({ queryKey: ["contacts"] }); },
+  });
   const blocked = c.score_breakdown.some((r) => (r.key === "current_employment" && r.score === 0) || (r.key === "identity_confidence" && r.score < 3));
   return (
     <li className={cn("px-5 py-3.5", c.rank === "rejected" && "opacity-70")}>
@@ -95,6 +105,7 @@ export function ContactRow({ c, canOperate, invalidate, showCompany }: {
         {canOperate && c.rank !== "primary" && !blocked && (
           <Button size="sm" variant="ghost" onClick={() => setPrimaryOpen(true)}><Star className="size-3.5" />Make primary</Button>
         )}
+        {admin && <button onClick={() => setEraseOpen(true)} className="ml-auto text-[12px] text-faint hover:text-red-600">Erase personal data</button>}
       </div>
       {find.data?.note && <p className="mt-2 text-[12px] text-muted">{find.data.note}</p>}
       {find.error && <p className="mt-2 text-[12px] text-red-600">{find.error.message}</p>}
@@ -132,6 +143,23 @@ export function ContactRow({ c, canOperate, invalidate, showCompany }: {
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setPrimaryOpen(false)}>Cancel</Button>
           <Button onClick={() => makePrimary.mutate()} loading={makePrimary.isPending} disabled={reason.trim().length < 3}>Make primary</Button>
+        </div>
+      </Dialog>
+      <Dialog open={eraseOpen} onOpenChange={setEraseOpen} title={`Erase ${c.full_name}`}
+        description="For a request to be forgotten. Their name, address, profile and sources are removed from this contact and from every draft, email, reply, meeting and pending CRM update about them. Their address stays on the suppression list so they are never emailed again. This cannot be undone.">
+        <div className="space-y-3">
+          <Field label="Reason (kept in the audit trail, without their details)" htmlFor={`erase-reason-${c.id}`}>
+            <Textarea id={`erase-reason-${c.id}`} value={eraseReason} onChange={(e) => setEraseReason(e.target.value)} rows={2} placeholder="e.g. Asked by email to delete their data" />
+          </Field>
+          <Field label={`Type “${c.full_name}” to confirm`} htmlFor={`erase-name-${c.id}`}>
+            <Input id={`erase-name-${c.id}`} value={confirmName} onChange={(e) => setConfirmName(e.target.value)} autoComplete="off" />
+          </Field>
+          {erase.error && <p className="text-[12px] text-red-600" role="alert">{erase.error.message}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setEraseOpen(false)}>Cancel</Button>
+            <Button variant="danger" onClick={() => erase.mutate()} loading={erase.isPending}
+              disabled={eraseReason.trim().length < 5 || confirmName.trim().toLowerCase() !== c.full_name.trim().toLowerCase()}>Erase</Button>
+          </div>
         </div>
       </Dialog>
     </li>

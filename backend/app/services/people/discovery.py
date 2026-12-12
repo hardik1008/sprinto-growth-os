@@ -271,7 +271,9 @@ def _extract_people(ctx: _Ctx, docs: list[ResearchDocument]) -> list[Candidate]:
 def _suppressed(db: Session, workspace_id: uuid.UUID, email: str | None, domain: str) -> bool:
     conds = [Suppression.domain == domain]
     if email:
-        conds.append(Suppression.email == email.lower())
+        from app.services.outreach.common import address_keys
+
+        conds.append(Suppression.email.in_(address_keys(email)))
     return db.scalar(select(Suppression.id).where(Suppression.workspace_id == workspace_id, or_(*conds))) is not None
 
 

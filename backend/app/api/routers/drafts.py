@@ -140,6 +140,17 @@ def put_outreach(body: OutreachIn, member: Admin, db: DB, ctx: RequestContext = 
 
 
 # ---------------------------------------------------------------- serialisation
+def _rules_used(db, v: DraftVersion) -> list[dict]:
+    from app.models import LearningRule
+
+    out = []
+    for rid in v.learning_rule_ids or []:
+        r = db.get(LearningRule, uuid.UUID(rid))
+        if r is not None:
+            out.append({"id": rid, "rule_key": r.rule_key, "version": r.version, "text": r.body})
+    return out
+
+
 def _version(db, v: DraftVersion) -> dict:
     a = active_approval(db, v.id)
     approver = db.get(User, a.approved_by) if a and a.approved_by else None
@@ -149,6 +160,7 @@ def _version(db, v: DraftVersion) -> dict:
             "quality_score": float(v.quality_score) if v.quality_score is not None else None,
             "quality_breakdown": v.quality_breakdown, "hard_failures": v.hard_failures, "model": v.model,
             "prompt_version": v.prompt_version, "note": v.note, "created_at": v.created_at,
+            "learning_rules": _rules_used(db, v),
             "approval": None if a is None else {"approved_at": a.approved_at, "override_reason": a.override_reason,
                                                 "approved_by": approver.full_name if approver else None}}
 
@@ -405,6 +417,9 @@ def approve(draft_id: uuid.UUID, body: ApproveIn, member: Operator, db: DB,
     db.add(Approval(draft_version_id=v.id, content_sha256=v.content_sha256, approved_by=member.user_id,
                     override_reason=override or None))
     d.status = DraftStatus.approved
+    from app.services.learning import learn_from_approval
+
+    learn_from_approval(db, d, v)  # records the reviewer's edit (if any); never blocks the approval
     record_audit(db, workspace_id=d.workspace_id, actor_user_id=member.user_id, action="draft.approved",
                  entity_type="email_draft", entity_id=d.id,
                  after={"version": v.version_no, "sha256": v.content_sha256, "override_reason": override or None,

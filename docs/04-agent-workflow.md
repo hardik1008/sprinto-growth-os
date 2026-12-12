@@ -65,7 +65,7 @@ Transitions are validated in code (`ALLOWED_TRANSITIONS` map). Every transition 
 * Builds a **personalisation brief**: list of allowed hooks, each with evidence id(s). Drafting may only use hooks in the brief.
 
 ### Agent 9 — Email Drafting (M4)
-* Inputs: brief, active learning rules (versioned), Sprinto positioning library (approved product claims only — see `07` §4).
+* Inputs: brief, active learning rules (versioned; recorded per draft version as `learning_rule_ids`), Sprinto positioning library (approved product claims only — see `07` §4).
 * Output: subject + body + `claims[]` each mapped to evidence ids or to an approved product claim id.
 * Quality evaluation: rubric (100 pts) + hard-failure checks; target ≥ 90; up to 2 automatic regeneration attempts, then hand to human with failures shown.
 
@@ -93,4 +93,8 @@ Transitions are validated in code (`ALLOWED_TRANSITIONS` map). Every transition 
 * `crm_outbox` rows are written in the same transaction as the event (sent, reply, opt-out, bounce, meeting). A worker delivers them every 2 minutes, in order per company, with backoff (2^attempts min, 5 tries). With no CRM connected, events stay pending and visible on the Integrations page.
 
 ### Agent 16 — Learning (M7)
-* Diff original vs approved text per section (opening, value prop, CTA, sign-off); LLM labels edit categories; a **proposed rule** requires ≥ 3 independent edits (distinct drafts, distinct companies) with the same category; human approves → new `learning_rules` version; rules applied to future drafting prompts; rollback = activate previous version. No fine-tuning.
+* On approval of a draft a person edited, the agent's last version is compared with the approved one, with no model involved. It checks length (≤ 80% or ≥ 125% of the words), the subject line (first emails), the opening sentence, the closing ask, and 3-word phrases the reviewer deleted.
+* A **proposed rule** needs the same signal in ≥ 3 approved drafts for ≥ 3 different companies. A deleted phrase is grown to the longest wording common to those drafts. Its wording comes from a template filled with the real examples.
+* A person activates a rule, and may reword it first. Only active rules (at most 12) go into the drafting and follow-up prompts, and each draft version records which ones it used.
+* Revise creates a new version. Retire switches a rule off. Activating an older version is a rollback. A rejected rule returns only with 3 new supporting drafts.
+* No fine-tuning.

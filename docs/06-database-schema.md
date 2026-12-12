@@ -33,7 +33,7 @@ Legend: **PK**, FK →, U = unique, IX = index. ✅ = created in Milestone 1 mig
 |---|---|---|
 | ✅ `product_claims` | workspace_id →, kind enum(positioning, product_claim, case_study), title, statement, url, active, created_by → | Seeded **empty**: only an admin adds statements; drafts cite only these |
 | ✅ `email_drafts` | workspace_id →, company_id →, contact_id →, campaign_id →, thread_id (M5), kind enum(first_touch, follow_up_1, follow_up_2), status enum(generating, needs_review, approved, rejected, failed, sent), brief JSONB (the deterministic personalisation brief, Agent 8), current_version_id →, run_id →, rejected_reason, error, created_by → | |
-| ✅ `draft_versions` | draft_id →, version_no, contact_id →, to_email, to_name, subject, body_text, content_sha256, author enum(agent, human), claims JSONB (statement + E/P refs), quality_score, quality_breakdown JSONB, hard_failures JSONB, model, prompt_version, note, learning_rule_ids uuid[], parent_version_id →, created_by → | U(draft_id, version_no); **immutable**: `BEFORE UPDATE` trigger raises |
+| ✅ `draft_versions` | draft_id →, version_no, contact_id →, to_email, to_name, subject, body_text, content_sha256, author enum(agent, human), claims JSONB (statement + E/P refs), quality_score, quality_breakdown JSONB, hard_failures JSONB, model, prompt_version, note, learning_rule_ids uuid[], parent_version_id →, created_by → | U(draft_id, version_no); **immutable**: `BEFORE UPDATE` trigger raises. The one exception is erasure: inside a transaction that set `sgos.erasure = on`, content may be replaced by `[erased]` without touching the version identity or hash |
 | ✅ `approvals` | draft_version_id →, content_sha256, approved_by →, approved_at, override_reason, revoked_at, revoke_reason (who revoked is in the audit log) | U(draft_version_id) where revoked_at is null; validity = hash of the current version equals the approved hash |
 
 ## Communication
@@ -51,9 +51,9 @@ Legend: **PK**, FK →, U = unique, IX = index. ✅ = created in Milestone 1 mig
 | Table | Key columns | Constraints |
 |---|---|---|
 | ✅ `crm_outbox` | workspace_id →, company_id →, contact_id →, kind (contacted, replied, not_interested, opted_out, bounced, meeting_booked, meeting_cancelled, meeting_declined), payload JSONB (snapshot at event time), idempotency_key = sha256(ws:kind:key), status enum(pending, sent, failed, skipped), attempts, next_attempt_at, last_error, provider, sent_at | U(idempotency_key); written in the same transaction as the event; delivered in order per company |
-| ✅ `crm_links` | workspace_id →, provider, entity_type (company, person, opportunity), local_id, remote_id | U(workspace_id, provider, entity_type, local_id) — so a record is created once and then updated |
-| M7 `learning_examples` | draft_id →, original_version_id →, edited_version_id →, diff JSONB, categories text[] | |
-| M7 `learning_rules` | workspace_id →, rule_key, version, text, status enum(proposed, active, retired), supporting_example_ids uuid[], approved_by →, activated_at, retired_at | U(workspace_id, rule_key, version) |
+| ✅ `crm_links` | workspace_id →, provider, entity_type (company, person, opportunity), entity_id, external_id | U(workspace_id, provider, entity_type, entity_id) — so a record is created once and then updated |
+| ✅ `learning_examples` | workspace_id →, draft_id →, company_id →, draft_kind, original_version_id → (the agent version the reviewer started from), edited_version_id → (the approved human version), signals JSONB [{key, category, detail}], stats JSONB (word counts) | U(edited_version_id) |
+| ✅ `learning_rules` | workspace_id →, rule_key (e.g. `length:shorter`, `subject`, `cta`, `phrase:…`), version, category, body (text given to the model), proposed_text (engine wording), status enum(proposed, active, retired, rejected), supporting_example_ids JSONB, evidence JSONB, decided_by →, decided_at, decision_reason, activated_at, retired_at | U(workspace_id, rule_key, version); **at most one active version per rule** (partial unique index) |
 | ✅ `integrations` | workspace_id →, provider, capability, status enum(not_configured, configured, connected, error, disabled), config JSONB (non-secret), secrets_encrypted bytea, last_checked_at, last_error, priority | U(workspace_id, provider) |
 | ✅ `audit_logs` | workspace_id →, actor_user_id → / actor_type(user, agent, system), action, entity_type, entity_id, before JSONB, after JSONB, ip, user_agent | IX(workspace_id, created_at) — append-only |
 | ✅ `agent_runs` | workspace_id →, agent, subject_type, subject_id, status enum(queued, running, succeeded, failed, cancelled, awaiting_human), started_at, finished_at, error, input JSONB, output JSONB, parent_run_id →, idempotency_key | U(idempotency_key) |
@@ -67,4 +67,11 @@ Legend: **PK**, FK →, U = unique, IX = index. ✅ = created in Milestone 1 mig
 * Meeting booking: same pending-row-then-provider pattern.
 
 ## Retention
-Defaults (configurable per workspace, enforced by nightly job from M7): research document text 180 days; raw provider responses not stored except verification check summaries; email bodies retained for the life of the thread unless the contact requests deletion; audit logs 2 years; suppression entries indefinitely (they exist to prevent contact).
+Enforced by the daily `retention.purge` job (M7), configured by environment variables:
+* Research page text: `RETENTION_RESEARCH_TEXT_DAYS` (default 180). The full page text is dropped; the verified evidence excerpts stay, so every score remains traceable.
+* Provider usage rows: `RETENTION_USAGE_DAYS` (default 400).
+* Run timeline events of finished runs: `RETENTION_RUN_EVENTS_DAYS` (default 365).
+* Raw provider responses are not stored, except verification check summaries.
+* Email bodies are kept for the life of the thread, unless the contact asks to be erased (`POST /contacts/{id}/erase`).
+* Audit logs are append-only and kept. They hold ids and state, not message bodies.
+* Suppression entries are kept indefinitely: they exist to prevent contact. An erased person's entry holds only `sha256:` of their address.

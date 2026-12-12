@@ -374,6 +374,7 @@ export interface DraftVersion {
   prompt_version: string | null;
   note: string | null;
   created_at: string;
+  learning_rules: { id: string; rule_key: string; version: number; text: string }[];
   approval: { approved_at: string; override_reason: string | null; approved_by: string | null } | null;
 }
 
@@ -547,4 +548,55 @@ export interface CrmOutbox {
   counts: Partial<Record<CrmEventStatus, number>>;
   items: { id: string; kind: string; event: string; status: CrmEventStatus; company: string; attempts: number;
     last_error: string | null; created_at: string; sent_at: string | null; next_attempt_at: string | null }[];
+}
+
+// ---------------------------------------------------------------- M7: learning and analytics
+export type LearningRuleStatus = "proposed" | "active" | "retired" | "rejected";
+
+export interface LearningRule {
+  id: string;
+  rule_key: string;
+  version: number;
+  category: "length" | "subject" | "opening" | "cta" | "phrase";
+  text: string;
+  proposed_text: string;
+  edited: boolean;
+  status: LearningRuleStatus;
+  support: number;
+  evidence: {
+    count?: number; companies?: number; phrase?: string;
+    examples?: { example_id: string; draft_id: string; company: string; detail: Record<string, unknown> }[];
+  };
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_reason: string | null;
+  activated_at: string | null;
+  retired_at: string | null;
+  created_at: string;
+  used_in_versions: number;
+}
+
+export interface LearningOverview {
+  min_support: number;
+  max_active: number;
+  stats: { approved_drafts: number; edited_examples: number; signals: Record<string, number>; active_rules: number; proposed_rules: number };
+  rules: LearningRule[];
+  examples: { id: string; draft_id: string; company: string; kind: string; signals: { key: string; category: string }[];
+    stats: { words_from?: number; words_to?: number }; created_at: string }[];
+}
+
+export interface Analytics {
+  days: number;
+  since: string;
+  generated_at: string;
+  funnel: { key: string; label: string; value: number }[];
+  rates: Record<"reply" | "positive" | "meeting" | "bounce" | "opt_out" | "qualification", number | null>;
+  outcomes: { opted_out: number; bounced: number };
+  icp_decisions: Record<string, number>;
+  reply_labels: Record<string, number>;
+  weekly: { week: string; sent: number; replies: number; meetings: number }[];
+  drafting: { approved: number; approved_unedited: number; edit_rate: number | null; avg_approved_quality: number | null;
+    avg_first_attempt_quality: number | null; approved_with_override: number };
+  campaigns: { id: string; name: string; companies: number; qualified: number; sent: number; replied: number; meetings: number }[];
+  spend: { provider: string; calls: number; cost_usd: number | null; estimated: boolean }[];
 }

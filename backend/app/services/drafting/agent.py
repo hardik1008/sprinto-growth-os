@@ -299,7 +299,7 @@ def _next_version_no(db: Session, draft_id) -> int:
 
 def add_version(db: Session, draft: EmailDraft, *, contact: Contact, subject: str, body_text: str, claims: list,
                 q: QualityResult | None, author: str, model: str | None = None, note: str | None = None,
-                user_id=None, judge_error: str | None = None) -> DraftVersion:
+                user_id=None, judge_error: str | None = None, rule_ids: list[str] | None = None) -> DraftVersion:
     v = DraftVersion(
         draft_id=draft.id, version_no=_next_version_no(db, draft.id), contact_id=contact.id, to_email=contact.email,
         to_name=contact.full_name, subject=subject.strip()[:300], body_text=body_text,
@@ -308,7 +308,7 @@ def add_version(db: Session, draft: EmailDraft, *, contact: Contact, subject: st
         hard_failures=q.hard_failures if q else [], model=model,
         prompt_version=f"{DRAFT_PROMPT_VERSION}/{QUALITY_VERSION}",
         note=(note or "") + (f" Judge unavailable: {judge_error}" if judge_error else "") or None,
-        parent_version_id=draft.current_version_id, created_by=user_id)
+        parent_version_id=draft.current_version_id, created_by=user_id, learning_rule_ids=rule_ids or [])
     db.add(v)
     db.flush()
     draft.current_version_id = v.id
@@ -323,6 +323,12 @@ def generate(db: Session, draft: EmailDraft, llm, *, run: AgentRun | None, rec: 
     contact = db.get(Contact, draft.contact_id)
     ec = _eval_ctx(db, draft)
     brief = draft.brief
+    rule_ids: list[str] = []
+    if rules is None:  # the workspace's active learning rules, recorded on every version written with them
+        from app.services.learning import active_rules
+
+        active = active_rules(db, draft.workspace_id)
+        rules, rule_ids = [r.body for r in active], [str(r.id) for r in active]
     feedback = instruction or ""
     best: DraftVersion | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -359,7 +365,7 @@ def generate(db: Session, draft: EmailDraft, llm, *, run: AgentRun | None, rec: 
         q = evaluate_message(ec, contact, contact.email, out.subject, message, claims, verdict)
         body = message + ("\n\n" + footer(o) if footer(o) else "")
         best = add_version(db, draft, contact=contact, subject=out.subject, body_text=body, claims=claims, q=q,
-                           author="agent", model=getattr(llm, "model", None), judge_error=jerr,
+                           author="agent", model=getattr(llm, "model", None), judge_error=jerr, rule_ids=rule_ids,
                            note=f"Attempt {attempt}" + (f"; instruction: {instruction[:300]}" if instruction else ""))
         if rec:
             rec.event("step", f"Draft attempt {attempt}: quality {q.score} / 100, "

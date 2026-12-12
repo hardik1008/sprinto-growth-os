@@ -314,3 +314,24 @@ def test_twenty_adapter_request_shapes():
         bad.upsert_company("cid-1", {"name": "Acme", "domain": "acme.example"})
     assert exc.value.retryable
 
+
+
+def test_analytics_empty_workspace_has_no_made_up_numbers(client, owner):
+    a = client.get("/api/analytics").json()
+    assert all(step["value"] == 0 for step in a["funnel"])
+    assert all(v is None for v in a["rates"].values())  # nothing to divide by: shown as "—", never 0%
+    assert a["weekly"] == [] and a["campaigns"] == [] and a["spend"] == []
+    assert client.get("/api/analytics?days=3").status_code == 422
+
+
+def test_analytics_counts_a_real_flow(client, ready, cal):  # noqa: F811
+    cid, tid = _interested(client, ready, cal)
+    start = client.get(f"/api/threads/{tid}/slots").json()["slots"][0]["start"]
+    assert client.post(f"/api/threads/{tid}/meetings", json={"start": start}).status_code == 200
+    a = client.get("/api/analytics").json()
+    f = {s["key"]: s["value"] for s in a["funnel"]}
+    assert f["sent"] == 1 and f["replied"] == 1 and f["positive"] == 1 and f["meeting"] == 1
+    assert f["companies"] >= 1 and f["approved"] == 1
+    assert a["rates"]["reply"] == 1.0 and a["rates"]["meeting"] == 1.0
+    assert sum(w["sent"] for w in a["weekly"]) >= 1 and sum(w["meetings"] for w in a["weekly"]) == 1
+    assert a["drafting"]["approved"] >= 1

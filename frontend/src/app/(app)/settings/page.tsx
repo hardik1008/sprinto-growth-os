@@ -142,7 +142,7 @@ function SuppressionCard() {
         <ul className="divide-y divide-line">
           {q.data.map((s) => (
             <li key={s.id} className="flex items-center gap-3 px-5 py-3 text-[13px]">
-              <span className="font-medium text-ink">{s.email ?? s.domain}</span>
+              <span className="font-medium text-ink">{s.email?.startsWith("sha256:") ? <span title={s.email}>Erased person <span className="font-normal text-faint">(address kept only as a hash)</span></span> : s.email ?? s.domain}</span>
               <Badge tone={s.reason === "manual" ? "neutral" : "red"}>{humanize(s.reason)}</Badge>
               {s.note && <span className="truncate text-muted">{s.note}</span>}
               <span className="ml-auto text-[12px] text-faint">{formatDate(s.created_at)}</span>

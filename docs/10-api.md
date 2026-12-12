@@ -61,8 +61,17 @@ Conventions
 | GET | `/crm/outbox?status=` | member | CRM events with status counts, errors and connection state |
 | POST | `/crm/events/{id}/retry` | operator | Failed event back to pending |
 | POST | `/crm/flush` | operator | Queue delivery now (202); 409 if no CRM, 503 if the job queue is down |
+| GET | `/learning` | member | Stats, every rule version with its evidence and usage count, recent edit examples |
+| POST | `/learning/rules/{id}/activate` | operator | Proposed → active (optional `{text}` rewording), or retired → active (rollback); the other active version is retired |
+| POST | `/learning/rules/{id}/revise` | operator | `{text}`; new active version, old one retired |
+| POST | `/learning/rules/{id}/retire` | operator | `{reason}` |
+| POST | `/learning/rules/{id}/reject` | operator | `{reason}`; proposed only |
+| POST | `/learning/recompute` | operator | Re-run rule proposal over recorded examples |
+| GET | `/analytics?days=7..365` | member | Funnel, rates (null when nothing to divide by), weekly activity, drafting quality, campaigns, provider usage |
+| POST | `/contacts/{id}/erase` | owner/admin | `{reason, confirm_name}`; right to erasure (see 08) |
 | GET | `/integrations/google/oauth/start` | owner/admin | `{url}` to Google's consent screen; `state` is a signed, 10-minute token bound to the user and workspace |
 | GET | `/integrations/google/oauth/callback` | owner/admin (browser) | Exchanges the code, stores the refresh token encrypted, records the account; redirects to `/integrations?google=connected|error` |
+| — | all writes | — | Rate-limited per session (429 + `Retry-After`) |
 | GET | `/integrations` | member | Provider catalogue + workspace status (secrets masked) |
 | PUT | `/integrations/{key}` | owner/admin | `{values: {field: value}}`; empty secret keeps the stored one |
 | POST | `/integrations/{key}/test` | owner/admin | Performs a real provider call; records usage; returns `{ok, message, details, latency_ms}` |

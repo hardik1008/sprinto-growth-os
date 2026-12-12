@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from app.api.deps import DB, Member, Operator, request_context
+from app.api.deps import DB, Admin, Member, Operator, request_context
 from app.integrations.runtime import get_email_finders, get_email_verifier
 from app.models import (
     Company,
@@ -143,3 +143,29 @@ def make_primary(contact_id: uuid.UUID, body: MakePrimary, member: Operator, db:
                  ctx=ctx)
     db.commit()
     return contact_dict(c, company)
+
+
+class EraseIn(BaseModel):
+    reason: str = Field(min_length=5, max_length=500)
+    confirm_name: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/{contact_id}/erase")
+def erase(contact_id: uuid.UUID, body: EraseIn, member: Admin, db: DB,
+          ctx: RequestContext = Depends(request_context)) -> dict:
+    """Right to erasure: removes the person's data everywhere; keeps their address only on the suppression list."""
+    from app.services.retention import ERASED, erase_contact, erase_workspace_contact
+
+    c = erase_workspace_contact(db, member.workspace_id, contact_id)
+    if c is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Contact not found")
+    if c.full_name == ERASED:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This contact has already been erased")
+    if body.confirm_name.strip().casefold() != c.full_name.strip().casefold():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Type the contact's full name exactly to confirm")
+    stats = erase_contact(db, c, body.reason)
+    # The audit entry records that an erasure happened and what was touched — not who the person was.
+    record_audit(db, workspace_id=member.workspace_id, actor_user_id=member.user_id, action="contact.erased",
+                 entity_type="contact", entity_id=c.id, after={"reason": body.reason, **stats.as_dict()}, ctx=ctx)
+    db.commit()
+    return {"id": str(c.id), "erased": True, **stats.as_dict()}

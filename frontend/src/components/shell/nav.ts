@@ -1,5 +1,5 @@
 import {
-  Building2, CalendarClock, FileCheck2, FlaskConical, Gauge, History, Inbox, Layers, Plug, Repeat, Settings, Users,
+  BarChart3, Building2, CalendarClock, FileCheck2, FlaskConical, Gauge, History, Inbox, Layers, Plug, Repeat, Settings, Users,
 } from "lucide-react";
 
 export const NAV = [
@@ -16,6 +16,7 @@ export const NAV = [
     { href: "/meetings", label: "Meetings", icon: CalendarClock },
   ]},
   { group: "Improve & govern", items: [
+    { href: "/analytics", label: "Analytics", icon: BarChart3 },
     { href: "/learning", label: "Learning Lab", icon: FlaskConical },
     { href: "/integrations", label: "Integrations", icon: Plug },
     { href: "/audit", label: "Audit Trail", icon: History },

@@ -75,7 +75,7 @@ function ProviderCard({ i, admin }: { i: Integration; admin: boolean }) {
           <h3 className="text-[15px] font-semibold text-ink">{i.name}</h3>
           <div className="mt-1 flex flex-wrap gap-1">{i.capabilities.map((c) => <Badge key={c}>{humanize(c)}</Badge>)}</div>
         </div>
-        {i.available ? <IntegrationStatusBadge status={i.status} /> : <Badge tone="neutral">Planned · milestone {i.available_from_milestone}</Badge>}
+        {i.available ? <IntegrationStatusBadge status={i.status} /> : <Badge tone="neutral">Planned adapter</Badge>}
       </div>
       <p className="px-5 pt-3 text-[13px] leading-relaxed text-ink-2">{i.description}</p>
       <dl className="mt-3 space-y-1 px-5 text-[12px] text-muted">

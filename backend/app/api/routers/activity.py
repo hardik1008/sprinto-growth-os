@@ -140,3 +140,10 @@ def dashboard(member: Member, db: DB) -> dict:
         ],
         "recent_activity": [_audit_dict(a, u) for a, u in recent],
     }
+
+
+@router.get("/analytics")
+def analytics(member: Member, db: DB, days: int = Query(90, ge=7, le=365)) -> dict:
+    from app.services.analytics import compute
+
+    return compute(db, member.workspace_id, days)

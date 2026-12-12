@@ -50,6 +50,14 @@ class Settings(BaseSettings):
     mail_sync_seconds: int = Field(default=300, alias="MAIL_SYNC_SECONDS")
     followup_tick_seconds: int = Field(default=900, alias="FOLLOWUP_TICK_SECONDS")
 
+    # Per-session limits on state-changing API calls, per minute (0 turns a limit off).
+    rate_limit_writes_per_minute: int = Field(default=120, alias="RATE_LIMIT_WRITES_PER_MINUTE")
+    rate_limit_expensive_per_minute: int = Field(default=20, alias="RATE_LIMIT_EXPENSIVE_PER_MINUTE")
+    # Data retention, in days (0 keeps forever). Evidence excerpts and audit logs are kept regardless.
+    retention_research_text_days: int = Field(default=180, alias="RETENTION_RESEARCH_TEXT_DAYS")
+    retention_usage_days: int = Field(default=400, alias="RETENTION_USAGE_DAYS")
+    retention_run_events_days: int = Field(default=365, alias="RETENTION_RUN_EVENTS_DAYS")
+
     # Intake limits
     intake_max_rows: int = 500
     intake_max_bytes: int = 2 * 1024 * 1024

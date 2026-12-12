@@ -176,3 +176,45 @@ Every company now reaches the same decision on repeat runs (in M2, Rocketlane ga
 * Twenty request shapes
 
 **Not verified live:** no Google OAuth client or Twenty instance is available here. The Calendar and Twenty calls follow their documented REST APIs. Connect both on the Integrations page to try them.
+
+## Milestone 7 review notes (completed)
+
+**Built:**
+* **Agent 16, learning** (`services/learning.py`): when a person approves a draft they edited, the agent's version and the approved one are compared. There is no model in this step. The comparison looks at length, the subject line, the opening, the closing ask, and phrases deleted.
+  * A rule is proposed only when the same edit appears for 3 different companies. Its wording comes from a template filled with those real examples, and the page shows them.
+  * Nothing is used until a person activates the rule, and they may reword it first. Each draft version records the rules it was written with, and Review Studio lists them.
+  * Rules are versioned: revise, retire, restore an older version, reject. A rejected rule returns only with 3 new examples. A learning error can never block an approval.
+* **Analytics** (`services/analytics.py`, `/analytics` page) are computed from the workspace's records on request:
+  * funnel from import to meeting, with step conversion
+  * reply, interest, meeting, bounce and opt-out rates (shown as "—" when nothing was sent)
+  * weekly sends, replies and meetings
+  * drafting quality and edit rate
+  * per-campaign results and provider usage
+* **Hardening:**
+  * per-session write limits (Redis, with a local fallback) and a tighter limit for costly calls
+  * API security headers, plus a CSP and security headers on the web app
+  * a daily retention job
+  * right to erasure, with a narrowly scoped database exception to version immutability and a hashed suppression entry
+  * a security review (docs/08)
+* **Evaluation harness** (`evals/run_reply_eval.py`, `evals/export_reply_labels.py`): measures the reply classifier against replies a person labelled. It reports accuracy, how many replies went to a person, a confusion table, and missed or false opt-outs. No sample data ships with it; the natural source is the label corrections made in Conversations. `run_calibration.py` remains the ICP/people/drafting evaluation.
+
+**Verified:** 200 backend tests. They cover:
+* edit signals
+* the 3-company threshold
+* unchanged approvals and scheduling drafts teaching nothing
+* activate, reword, revise, rollback, retire and reject through the API, with audit entries
+* drafting using and recording only active rules
+* approve → example
+* analytics on an empty workspace (nulls, no zeros invented) and on a real send → reply → booking flow
+* write and expensive rate limits
+* security headers
+* the purge keeping evidence
+* erasure everywhere, with hashed suppression still blocking
+* a second workspace can see or change nothing
+* the erasure flag not unlocking ordinary edits
+
+The rules-only path of the reply evaluation was dry-run against a temporary eval database, which was then dropped. The new pages were rendered in a production build with no console errors under the CSP.
+
+**Not done / limits:**
+* OpenTelemetry/Sentry/LangSmith hooks are not wired. Logs are structured JSON, and runs, usage and the audit trail cover tracing inside the app.
+* The reply evaluation has not been run with the model, because there are no human-labelled replies yet. It needs real replies first.

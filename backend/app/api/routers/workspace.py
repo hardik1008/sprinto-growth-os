@@ -10,6 +10,7 @@ from app.core.security import MIN_PASSWORD_LENGTH, hash_password
 from app.models import Role, Suppression, SuppressionReason, User, WorkspaceMember
 from app.services.audit import RequestContext, record_audit
 from app.services.domains import InvalidDomain, normalize_website
+from app.services.outreach.common import address_keys
 
 router = APIRouter(prefix="/workspace", tags=["workspace"])
 
@@ -137,7 +138,8 @@ def add_suppression(body: SuppressionCreate, member: Operator, db: DB,
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Invalid domain: {exc}") from None
     existing = db.scalar(select(Suppression).where(
         Suppression.workspace_id == member.workspace_id,
-        (Suppression.email == email) if email else (Suppression.domain == domain)))
+        Suppression.email.in_(address_keys(email))
+        if email else (Suppression.domain == domain)))
     if existing:
         raise HTTPException(status.HTTP_409_CONFLICT, "Already suppressed")
     s = Suppression(workspace_id=member.workspace_id, email=email, domain=domain, reason=SuppressionReason.manual,
