@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from app.integrations.base import ProviderResult, UsageInfo
 
-OPENAI_DEFAULT_MODEL = "gpt-5-mini"
+OPENAI_DEFAULT_MODEL = "gpt-5.4-mini"
 ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5"
 LLM_TIMEOUT_S = 180.0
 

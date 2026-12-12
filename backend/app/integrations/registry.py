@@ -22,8 +22,8 @@ PROVIDERS: dict[str, ProviderDescriptor] = {
                         "OpenAI-compatible API (Gemini, Groq, OpenRouter, Ollama) via the base URL.",
             fields=(
                 API_KEY,
-                ConfigField("model", "Model", required=False, placeholder="gpt-5-mini",
-                            help="Must support JSON-schema structured output. Leave empty for gpt-5-mini."),
+                ConfigField("model", "Model", required=False, placeholder="gpt-5.4-mini",
+                            help="Must support JSON-schema structured output. Leave empty for gpt-5.4-mini."),
                 ConfigField("base_url", "Base URL", required=False, placeholder="https://api.openai.com/v1",
                             help="Leave empty for OpenAI. Gemini: https://generativelanguage.googleapis.com/v1beta/openai/"),
                 *PRICE_FIELDS,

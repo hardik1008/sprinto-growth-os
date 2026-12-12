@@ -2,7 +2,7 @@
 
 Usage (from backend/):
   EVAL_DATABASE_URL=postgresql+psycopg://.../sgos_eval \
-  EVAL_LLM_PROVIDER=openai EVAL_LLM_API_KEY=... [EVAL_LLM_MODEL=gpt-5-mini] [EVAL_LLM_BASE_URL=...] \
+  EVAL_LLM_PROVIDER=openai EVAL_LLM_API_KEY=... [EVAL_LLM_MODEL=gpt-5.4-mini] [EVAL_LLM_BASE_URL=...] \
   EVAL_TAVILY_API_KEY=... python -m evals.run_calibration [--limit N]
 
 Safety: refuses any database whose name does not contain "eval". Costs real API credits.
