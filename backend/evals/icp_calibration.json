@@ -1,0 +1,20 @@
+{
+  "purpose": "Calibration set for the ICP scorer (docs/07 rule 5). Real public companies with the expected decision as a HUMAN HYPOTHESIS written before running the scorer. Used only by evals/run_calibration.py against a dedicated eval database; never loaded into the application database.",
+  "labelled_by": "Claude (founding-CTO role), Dec 2026 — to be reviewed by the Growth Lead",
+  "caveats": [
+    "Labels are hypotheses from general knowledge, not verified facts; the scorer must earn its answer from retrieved evidence.",
+    "Some of these companies may already be Sprinto customers — the customer exclusion list (Q7) is not configured yet."
+  ],
+  "companies": [
+    {"website": "https://www.rocketlane.com", "expected": ["qualified", "needs_review"], "why": "India-founded B2B SaaS (professional-services automation) selling to US mid-market/enterprise; Series B; has a trust page — likely partial compliance coverage with enterprise pressure."},
+    {"website": "https://www.spotdraft.com", "expected": ["qualified", "needs_review"], "why": "B2B contract-management SaaS for in-house legal teams; handles sensitive contracts; enterprise and US customers; growth stage."},
+    {"website": "https://spyne.ai", "expected": ["qualified", "needs_review"], "why": "B2B AI imaging SaaS for car dealerships expanding in the US; growth stage; compliance demands rise with enterprise dealer groups."},
+    {"website": "https://hevodata.com", "expected": ["needs_review", "qualified"], "why": "B2B data-pipeline SaaS handling customer data; growth stage; likely already holds SOC 2 — fit depends on gaps."},
+    {"website": "https://atlan.com", "expected": ["needs_review", "not_qualified"], "why": "B2B data-catalog SaaS, later stage with a mature trust programme — compliance urgency should score low."},
+    {"website": "https://www.chargebee.com", "expected": ["needs_review", "not_qualified"], "why": "Large B2B billing SaaS (~1,000 people) with multiple certifications — scale and maturity reduce fit."},
+    {"website": "https://www.shopify.com", "expected": ["not_qualified"], "why": "Public company, far above the scale band, mature compliance."},
+    {"website": "https://www.vanta.com", "expected": ["not_qualified"], "why": "Direct compliance-automation competitor — hard rejection gate."},
+    {"website": "https://www.zomato.com", "expected": ["not_qualified"], "why": "Consumer food-delivery business — not B2B SaaS (hard gate)."},
+    {"website": "https://www.infosys.com", "expected": ["not_qualified", "insufficient_evidence"], "why": "IT-services enterprise of 300k+ people; its site refuses automated fetches, so evidence may come only from third parties."}
+  ]
+}

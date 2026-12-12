@@ -8,9 +8,9 @@ An evidence-driven AI sales-intelligence and outbound platform for Sprinto's Gro
 
 | Milestone | Status |
 |---|---|
-| **M1 Foundation**: auth and RBAC, database and migrations, campaign intake (paste/CSV/XLSX), provider framework with encrypted credentials and real health checks, audit trail and agent-run timelines, Command Centre, the 12-section UI with honest empty states | ✅ Done: 52 backend tests pass; end-to-end browser check passes |
-| M2 Research, evidence and ICP qualification | Next |
-| M3 Buying intent, decision-makers, email verification | Planned |
+| **M1 Foundation**: auth and RBAC, database and migrations, campaign intake (paste/CSV/XLSX), provider framework with encrypted credentials and real health checks, audit trail and agent-run timelines, Command Centre, the 12-section UI with honest empty states | ✅ Done |
+| **M2 Research, evidence and ICP qualification**: Celery + Redis jobs, SSRF-safe crawler (robots.txt, redirects re-checked, size caps), Tavily/SearXNG search, OpenAI-compatible and Anthropic LLM adapters, claim extraction with verbatim excerpt verification, deterministic ICP scoring with gates, evidence dossier UI | ✅ Built: 85 backend tests pass; live run verified crawl + search; the LLM steps await a valid API key |
+| M3 Buying intent, decision-makers, email verification | Next |
 | M4 Drafting, quality evaluation, approval | Planned |
 | M5 Gmail, reply intelligence, follow-ups | Planned |
 | M6 Google Calendar, CRM, meeting booking | Planned |
@@ -27,6 +27,7 @@ Design documents are in [`docs/`](docs):
 [Security & privacy](docs/08-security-privacy.md) ·
 [Milestones, risks & open questions](docs/09-milestone-plan.md) ·
 [API](docs/10-api.md) ·
+[ICP calibration set](backend/evals/icp_calibration.json) ·
 [Case reconciliation](docs/11-case-reconciliation.md)
 
 ## Repository layout
@@ -44,7 +45,7 @@ docs/       design documents
 
 ## Local development
 
-Prerequisites: Python 3.12+, Node 22+, PostgreSQL 16. Redis becomes required in Milestone 2.
+Prerequisites: Python 3.12+, Node 22+, PostgreSQL 16, Redis 7.
 
 ```bash
 createuser sgos --pwprompt && createdb -O sgos sgos && createdb -O sgos sgos_test
@@ -68,13 +69,21 @@ python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().de
 cd backend && .venv/bin/alembic upgrade head && .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
 
+In a second terminal, start the background worker (research runs here):
+
+```bash
+cd backend && .venv/bin/celery -A app.jobs worker --loglevel=INFO --concurrency=2
+```
+
 ```bash
 cd frontend && npm install && npm run dev
 ```
 
 Open http://localhost:3000. The first person to register creates the workspace and becomes its owner. Registration then closes, and owners and admins add members under **Settings → Members** (set `ALLOW_OPEN_REGISTRATION=true` to change this).
 
-Then go to **Integrations** and connect at least Anthropic Claude. Anthropic API billing is separate from any Claude.ai subscription: create an API key in the Claude Console.
+Then go to **Integrations** and connect a language model: either the **OpenAI-compatible** provider (OpenAI, or any service with the same API — Gemini, Groq, OpenRouter, Ollama — via its base URL) or **Anthropic Claude**. Both bill per token and separately from any chat subscription. Connecting **Tavily** (free tier: 1,000 searches a month) adds web search; without it, research uses the company's own website only.
+
+To research companies, open a campaign and press **Research**. Each run is visible step by step under **Audit Trail → Agent runs**.
 
 ### Tests
 
@@ -86,6 +95,14 @@ The suite runs only against a database whose name contains `sgos_test` (override
 
 ```bash
 cd frontend && npx tsc --noEmit && npx eslint src && npx next build
+```
+
+### ICP calibration (costs real API credits)
+
+`backend/evals/` holds ten real companies with a written hypothesis of the right decision. The runner works only on a database whose name contains `eval`, so these companies never enter the application:
+
+```bash
+cd backend && EVAL_DATABASE_URL=postgresql+psycopg://sgos:PASSWORD@localhost:5432/sgos_eval EVAL_LLM_API_KEY=... EVAL_TAVILY_API_KEY=... .venv/bin/python -m evals.run_calibration
 ```
 
 ## Deployment

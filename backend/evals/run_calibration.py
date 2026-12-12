@@ -1,0 +1,83 @@
+"""Run the real research pipeline on the calibration set and compare decisions with the hypotheses.
+
+Usage (from backend/):
+  EVAL_DATABASE_URL=postgresql+psycopg://.../sgos_eval \
+  EVAL_LLM_PROVIDER=openai EVAL_LLM_API_KEY=... [EVAL_LLM_MODEL=gpt-5-mini] [EVAL_LLM_BASE_URL=...] \
+  EVAL_TAVILY_API_KEY=... python -m evals.run_calibration [--limit N]
+
+Safety: refuses any database whose name does not contain "eval". Costs real API credits.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+db_url = os.environ.get("EVAL_DATABASE_URL", "")
+if "eval" not in db_url.rsplit("/", 1)[-1]:
+    sys.exit("EVAL_DATABASE_URL must point to a dedicated database whose name contains 'eval'.")
+os.environ["DATABASE_URL"] = db_url
+
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from sqlalchemy import select  # noqa: E402
+
+from app.db.session import get_sessionmaker  # noqa: E402
+from app.integrations.providers.llm import LLM_ADAPTERS  # noqa: E402
+from app.integrations.providers.search import TavilySearch  # noqa: E402
+from app.models import AgentRun, Company, IcpAssessment, RunStatus, Workspace  # noqa: E402
+from app.services.domains import normalize_website  # noqa: E402
+from app.services.research.fetcher import Fetcher  # noqa: E402
+from app.services.research.pipeline import AGENT, ResearchDeps, run_company_research  # noqa: E402
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--limit", type=int, default=None)
+    args = ap.parse_args()
+    here = Path(__file__).parent
+    cfg = Config(str(here.parent / "alembic.ini"))
+    cfg.set_main_option("script_location", str(here.parent / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    command.upgrade(cfg, "head")
+
+    provider = os.environ.get("EVAL_LLM_PROVIDER", "openai")
+    llm = LLM_ADAPTERS[provider]({k: v for k, v in {
+        "api_key": os.environ["EVAL_LLM_API_KEY"], "model": os.environ.get("EVAL_LLM_MODEL", ""),
+        "base_url": os.environ.get("EVAL_LLM_BASE_URL", "")}.items() if v})
+    search = TavilySearch({"api_key": os.environ["EVAL_TAVILY_API_KEY"]}) if os.environ.get("EVAL_TAVILY_API_KEY") else None
+
+    data = json.loads((here / "icp_calibration.json").read_text())
+    db = get_sessionmaker()()
+    ws = Workspace(name="ICP calibration")
+    db.add(ws)
+    db.commit()
+    rows = []
+    for item in data["companies"][: args.limit]:
+        nd = normalize_website(item["website"])
+        company = Company(workspace_id=ws.id, domain=nd.domain, website_url=item["website"])
+        db.add(company)
+        db.flush()
+        run = AgentRun(workspace_id=ws.id, agent=AGENT, subject_type="company", subject_id=company.id,
+                       status=RunStatus.queued)
+        db.add(run)
+        db.commit()
+        with Fetcher() as fetcher:
+            run_company_research(db, run.id, ResearchDeps(llm=llm, search=search, fetcher=fetcher))
+        a = db.scalar(select(IcpAssessment).where(IcpAssessment.company_id == company.id))
+        db.refresh(run)
+        decision = a.decision.value if a else f"run {run.status.value}: {run.error}"
+        ok = a is not None and decision in item["expected"]
+        rows.append((nd.domain, decision, float(a.total_score) if a else None, float(a.coverage) if a else None,
+                     "/".join(item["expected"]), ok))
+        print(f"{'✓' if ok else '✗'} {nd.domain:22} {decision:24} score={rows[-1][2]} coverage={rows[-1][3]} "
+              f"expected={rows[-1][4]}", flush=True)
+    agree = sum(r[5] for r in rows)
+    print(f"\nAgreement with hypotheses: {agree}/{len(rows)}")
+
+
+if __name__ == "__main__":
+    main()

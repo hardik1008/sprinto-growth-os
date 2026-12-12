@@ -23,6 +23,20 @@ class Settings(BaseSettings):
     cookie_secure: bool = Field(default=False, alias="COOKIE_SECURE")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
+    # Background jobs (Milestone 2). Eager mode runs jobs inline — tests only.
+    redis_url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
+    jobs_eager: bool = Field(default=False, alias="JOBS_EAGER")
+
+    # Research fetcher. Set when outbound traffic must go through an egress proxy that cannot be
+    # bypassed; the proxy then resolves DNS and must itself block private address ranges.
+    research_user_agent: str = Field(
+        default="SprintoGrowthOS-Research/0.2 (+evidence collection; respects robots.txt)",
+        alias="RESEARCH_USER_AGENT",
+    )
+    research_max_pages: int = 8
+    research_max_bytes: int = 2 * 1024 * 1024
+    research_max_searches: int = 4
+
     # Intake limits
     intake_max_rows: int = 500
     intake_max_bytes: int = 2 * 1024 * 1024

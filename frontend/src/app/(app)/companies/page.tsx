@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui/states";
 import { CompanyStatusBadge } from "@/components/ui/status";
+import { IcpCell } from "@/components/features/icp";
 
 export default function CompaniesPage() {
   const [search, setSearch] = useState("");
@@ -60,7 +61,7 @@ export default function CompaniesPage() {
                       <Link href={`/companies/${c.id}`} className="font-medium text-ink group-hover:text-amber-700">{c.display_name ?? c.domain}</Link>
                       {c.display_name && <span className="ml-2 text-[12px] text-muted">{c.domain}</span>}
                     </td>
-                    <td className="px-5 py-3 text-[12px] text-faint">Not assessed</td>
+                    <td className="px-5 py-3"><IcpCell icp={c.icp} /></td>
                     <td className="px-5 py-3 text-[12px] text-faint">Not assessed</td>
                     <td className="px-5 py-3"><CompanyStatusBadge status={c.status} /></td>
                     <td className="px-5 py-3 text-muted">{formatDate(c.created_at)}</td>

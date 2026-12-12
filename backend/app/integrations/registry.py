@@ -4,10 +4,38 @@ from app.integrations.base import Capability, ConfigField, ProviderDescriptor
 from app.integrations.providers import health
 
 API_KEY = ConfigField("api_key", "API key", secret=True)
+PRICE_FIELDS = (
+    ConfigField("input_price_per_mtok", "Input price (USD per 1M tokens)", required=False,
+                help="Optional. Used only to estimate spend in the usage log."),
+    ConfigField("output_price_per_mtok", "Output price (USD per 1M tokens)", required=False,
+                help="Optional. Used only to estimate spend in the usage log."),
+)
 
 PROVIDERS: dict[str, ProviderDescriptor] = {
     d.key: d
     for d in [
+        ProviderDescriptor(
+            key="openai",
+            name="OpenAI-compatible LLM",
+            capabilities=(Capability.llm,),
+            description="Language model for evidence extraction and scoring rationale. Works with OpenAI or any "
+                        "OpenAI-compatible API (Gemini, Groq, OpenRouter, Ollama) via the base URL.",
+            fields=(
+                API_KEY,
+                ConfigField("model", "Model", required=False, placeholder="gpt-5-mini",
+                            help="Must support JSON-schema structured output. Leave empty for gpt-5-mini."),
+                ConfigField("base_url", "Base URL", required=False, placeholder="https://api.openai.com/v1",
+                            help="Leave empty for OpenAI. Gemini: https://generativelanguage.googleapis.com/v1beta/openai/"),
+                *PRICE_FIELDS,
+            ),
+            docs_url="https://platform.openai.com/docs/guides/structured-outputs",
+            cost_note="Billed per token by the provider you point it at; OpenAI requires prepaid credits. "
+                      "Some providers offer free tiers with rate limits and different data-use terms.",
+            licence="Commercial API",
+            health_check_note="Retrieves the configured model from the Models endpoint (no tokens consumed).",
+            health_check=health.check_openai,
+            default_priority=10,
+        ),
         ProviderDescriptor(
             key="anthropic",
             name="Anthropic Claude",
@@ -17,13 +45,14 @@ PROVIDERS: dict[str, ProviderDescriptor] = {
                 API_KEY,
                 ConfigField("model", "Default model", required=False, placeholder="claude-opus-5-5",
                             help="Leave empty to use claude-opus-5-5."),
+                *PRICE_FIELDS,
             ),
             docs_url="https://platform.claude.com/docs",
             cost_note="Billed per token by Anthropic. API billing is separate from Claude.ai subscriptions.",
             licence="Commercial API",
             health_check_note="Retrieves the configured model from the Models API (no tokens consumed).",
             health_check=health.check_anthropic,
-            default_priority=10,
+            default_priority=20,
         ),
         ProviderDescriptor(
             key="tavily",

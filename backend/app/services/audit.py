@@ -2,6 +2,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import ActorType, AgentRun, AgentRunEvent, AuditLog, RunStatus
@@ -77,6 +78,13 @@ class RunRecorder:
         db.flush()
         rec = cls(db, run)
         rec.event("started", f"{agent.replace('_', ' ').capitalize()} started")
+        return rec
+
+    @classmethod
+    def resume(cls, db: Session, run: AgentRun) -> "RunRecorder":
+        """Continue recording on an existing run (e.g. a queued run picked up by a worker)."""
+        rec = cls(db, run)
+        rec._seq = db.scalar(select(func.max(AgentRunEvent.seq)).where(AgentRunEvent.run_id == run.id)) or 0
         return rec
 
     def event(self, type_: str, message: str, payload: dict | None = None) -> None:

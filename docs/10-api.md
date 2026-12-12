@@ -1,4 +1,4 @@
-# 10 — API Reference (Milestone 1)
+# 10 — API Reference (Milestones 1–2)
 
 Base path `/api`. Interactive OpenAPI docs at `/api/docs` when `APP_ENV` ≠ `production`.
 
@@ -22,8 +22,10 @@ Conventions
 | POST | `/campaigns/upload` | owner/admin/growth_lead | multipart `name`, `file` (.csv/.xlsx ≤ 2 MB, ≤ 500 rows) |
 | GET | `/campaigns/{id}` | member | Campaign, companies with original row values, full intake report |
 | PATCH | `/campaigns/{id}` | operator | `{status}` |
-| GET | `/companies?q=&status=&limit=&offset=` | member | Company list |
-| GET | `/companies/{id}` | member | Dossier: campaigns, agent runs (evidence/assessments empty until M2) |
+| POST | `/campaigns/{id}/research` | operator | `{scope: pending\|all}` → `{queued, already_running, considered}`; `409` with the reason if no usable LLM; `503` if the job queue is down |
+| GET | `/companies?q=&status=&limit=&offset=` | member | Company list with latest ICP summary `{score, decision, coverage, version}` |
+| GET | `/companies/{id}` | member | Dossier: campaigns, runs, `active_run`, latest `icp_assessment` (criteria, gates, model, prompt version), its `evidence`, `documents` of the latest finished run |
+| POST | `/companies/{id}/research` | operator | Queue research → `202 {run, created}`; an active run is returned instead of starting a second |
 | GET | `/integrations` | member | Provider catalogue + workspace status (secrets masked) |
 | PUT | `/integrations/{key}` | owner/admin | `{values: {field: value}}`; empty secret keeps the stored one |
 | POST | `/integrations/{key}/test` | owner/admin | Performs a real provider call; records usage; returns `{ok, message, details, latency_ms}` |

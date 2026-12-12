@@ -1,4 +1,4 @@
-"""ORM models. Milestone 1 tables only; later milestones add their tables via new migrations
+"""ORM models. Milestone 1–2 tables; later milestones add their tables via new migrations
 (see docs/06-database-schema.md)."""
 
 import enum
@@ -292,3 +292,79 @@ class Suppression(IdMixin, Base):
         CheckConstraint("(email IS NULL) <> (domain IS NULL)", name="one_target"),
         Index("ix_suppression_ws", "workspace_id"),
     )
+
+
+# ---------------------------------------------------------------- research & qualification (Milestone 2)
+class IcpDecision(str, enum.Enum):
+    qualified = "qualified"
+    needs_review = "needs_review"
+    not_qualified = "not_qualified"
+    insufficient_evidence = "insufficient_evidence"
+
+
+class ResearchDocument(IdMixin, Base):
+    """A source retrieved during one research run: a fetched page, or a search result kept as a snippet."""
+
+    __tablename__ = "research_documents"
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"), index=True)
+    url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    final_url: Mapped[str | None] = mapped_column(String(2048))
+    title: Mapped[str | None] = mapped_column(String(500))
+    source_category: Mapped[str] = mapped_column(String(40), nullable=False)
+    reliability: Mapped[Decimal] = mapped_column(Numeric(3, 2), nullable=False)
+    origin: Mapped[str] = mapped_column(String(20), nullable=False)  # site_crawl | search
+    search_query: Mapped[str | None] = mapped_column(Text)
+    http_status: Mapped[int | None] = mapped_column(Integer)
+    fetch_method: Mapped[str] = mapped_column(String(20), nullable=False)  # http | search_snippet
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    content_sha256: Mapped[str | None] = mapped_column(String(64))
+    body_text: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        Index("uq_research_documents_run_sha", "run_id", "content_sha256", unique=True,
+              postgresql_where=text("content_sha256 IS NOT NULL")),
+    )
+
+
+class CompanyEvidence(IdMixin, Base):
+    __tablename__ = "company_evidence"
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("research_documents.id", ondelete="CASCADE"))
+    claim: Mapped[str] = mapped_column(Text, nullable=False)
+    excerpt: Mapped[str] = mapped_column(Text, nullable=False)
+    claim_type: Mapped[str] = mapped_column(String(20), nullable=False)  # fact | inference
+    source_category: Mapped[str] = mapped_column(String(40), nullable=False)
+    reliability: Mapped[Decimal] = mapped_column(Numeric(3, 2), nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    freshness_days: Mapped[int | None] = mapped_column(Integer)
+    verbatim_verified: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    confidence: Mapped[Decimal] = mapped_column(Numeric(4, 3), nullable=False)
+    criterion_tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    duplicate_of: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("company_evidence.id", ondelete="SET NULL"))
+    conflict_group: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    document: Mapped[ResearchDocument] = relationship()
+
+
+class IcpAssessment(IdMixin, Base):
+    __tablename__ = "icp_assessments"
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_runs.id", ondelete="SET NULL"))
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_score: Mapped[Decimal] = mapped_column(Numeric(5, 1), nullable=False)
+    known_max: Mapped[int] = mapped_column(Integer, nullable=False)
+    coverage: Mapped[Decimal] = mapped_column(Numeric(4, 3), nullable=False)
+    criteria: Mapped[list] = mapped_column(JSONB, nullable=False)
+    gates: Mapped[list] = mapped_column(JSONB, nullable=False)
+    decision: Mapped[IcpDecision] = mapped_column(_enum(IcpDecision, "icp_decision"), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(120))
+    prompt_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("company_id", "version"),)

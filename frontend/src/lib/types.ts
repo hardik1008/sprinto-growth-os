@@ -40,6 +40,16 @@ export interface CampaignSummary {
   counts: Partial<IntakeCounts>;
 }
 
+export type IcpDecision = "qualified" | "needs_review" | "not_qualified" | "insufficient_evidence";
+
+export interface IcpSummary {
+  score: number;
+  decision: IcpDecision;
+  coverage: number;
+  version: number;
+  created_at: string;
+}
+
 export interface CompanyRow {
   id: string;
   domain: string;
@@ -48,6 +58,92 @@ export interface CompanyRow {
   status: CompanyStatus;
   created_at: string;
   updated_at: string;
+  icp?: IcpSummary | null;
+}
+
+export interface RunRef {
+  id: string;
+  agent: string;
+  status: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+}
+
+export interface Evidence {
+  id: string;
+  claim: string;
+  excerpt: string;
+  claim_type: "fact" | "inference";
+  source_category: string;
+  category_label: string | null;
+  reliability: number;
+  confidence: number;
+  verbatim_verified: boolean;
+  published_at: string | null;
+  retrieved_at: string;
+  freshness_days: number | null;
+  criterion_tags: string[];
+  is_fact: boolean;
+  source_url: string | null;
+  source_title: string | null;
+  document_id: string;
+}
+
+export interface ResearchDocument {
+  id: string;
+  url: string;
+  final_url: string | null;
+  title: string | null;
+  source_category: string;
+  category_label: string | null;
+  reliability: number;
+  origin: "site_crawl" | "search";
+  search_query: string | null;
+  http_status: number | null;
+  fetch_method: "http" | "search_snippet";
+  published_at: string | null;
+  retrieved_at: string;
+  error: string | null;
+  chars: number;
+}
+
+export interface IcpCriterion {
+  key: string;
+  label: string;
+  max: number;
+  score: number | null;
+  status: "known" | "unknown";
+  anchor_id: string | null;
+  anchor_label: string | null;
+  evidence_ids: string[];
+  rationale: string | null;
+  evidence_factor: number | null;
+  note: string | null;
+}
+
+export interface IcpGate {
+  key: string;
+  kind: "reject" | "review";
+  triggered: boolean;
+  detail: string;
+  evidence_ids: string[];
+}
+
+export interface IcpAssessment {
+  id: string;
+  version: number;
+  score: number;
+  known_max: number;
+  coverage: number;
+  decision: IcpDecision;
+  criteria: IcpCriterion[];
+  gates: IcpGate[];
+  model: string | null;
+  prompt_version: string;
+  created_at: string;
+  run_id: string | null;
 }
 
 export interface CampaignDetail extends Omit<CampaignSummary, "company_count" | "counts"> {
@@ -55,15 +151,19 @@ export interface CampaignDetail extends Omit<CampaignSummary, "company_count" | 
   companies: (Pick<CompanyRow, "id" | "domain" | "website_url" | "display_name" | "status"> & {
     raw_input: string;
     source_row: number | null;
+    icp: IcpSummary | null;
   })[];
 }
 
 export interface CompanyDetail extends CompanyRow {
   campaigns: { id: string; name: string; added_at: string }[];
-  runs: { id: string; agent: string; status: string; created_at: string }[];
-  evidence: unknown[];
-  icp_assessment: unknown | null;
-  intent_assessment: unknown | null;
+  runs: RunRef[];
+  active_run: RunRef | null;
+  evidence: Evidence[];
+  documents: ResearchDocument[];
+  icp_assessment: IcpAssessment | null;
+  rubric: { key: string; label: string; max: number }[];
+  intent_assessment: null;
 }
 
 export type IntegrationStatus = "not_configured" | "configured" | "connected" | "error" | "disabled";

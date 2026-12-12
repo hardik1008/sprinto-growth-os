@@ -5,6 +5,7 @@ Quota/pricing facts checked December 2026 from vendor pages; they change — the
 | Capability | Provider | Type / licence | Cost (as checked) | Auth | Role | Health check (real call) | Milestone |
 |---|---|---|---|---|---|---|---|
 | LLM | Anthropic Claude | Hosted API | Pay per token (e.g. Opus 5.5 $4 / $20 per MTok in/out). **Separate from Claude subscriptions.** | API key | Primary | `GET /v1/models` (list 1) | M1 adapter, used from M2 |
+| LLM | OpenAI-compatible (OpenAI, Gemini, Groq, OpenRouter, Ollama) | Hosted API or self-hosted | Per provider; OpenAI is prepaid; some providers have rate-limited free tiers | API key (+ optional base URL) | Primary when configured (ADR-0016) | `GET /models/{model}` (no tokens) | M2 |
 | LLM | Ollama | Self-hosted, MIT | Free | none | Dev/experiments only | `GET /api/tags` | M2 |
 | Web search | Tavily | Hosted API | Free 1,000 credits/mo; ~$0.008/credit PAYG | API key | Preferred if configured | Minimal search (costs 1 credit — user-initiated only) | M1 config, M2 use |
 | Web search | SearXNG | Self-hosted, AGPL-3.0 | Free | none (instance URL) | Fallback / default | `GET /search?q=…&format=json` | M1 config, M2 use |

@@ -109,3 +109,15 @@ Format: Context → Decision → Consequences. Status is *Accepted* unless noted
 | framer-motion | Restrained motion |
 | @radix-ui/* (dialog, dropdown-menu, tooltip, tabs) | Accessible primitives |
 | lucide-react | Icons |
+
+## ADR-0016 — Provider-neutral LLM: OpenAI-compatible adapter alongside Anthropic (M2)
+**Context.** The Growth Lead cannot fund Anthropic API credits and asked to use an OpenAI key instead.
+**Decision.** Add an `openai` adapter using Chat Completions with JSON-schema structured output (`chat.completions.parse`) and a configurable base URL, so the same code serves OpenAI, Gemini's OpenAI-compatible endpoint, Groq, OpenRouter or a local Ollama server. Anthropic stays available (`beta.messages.parse` with server-side refusal fallbacks). The workspace uses the highest-priority LLM integration that is configured or connected; one that failed its last test is not used. Both adapters only *propose* — every number and decision is computed in code (docs/07).
+**Consequence.** Extraction quality varies by model; the calibration set (`backend/evals`) must be re-run whenever the model changes. Cost is recorded per call from optional per-million-token prices entered on the Integrations page.
+
+## ADR-0017 — M2 pipeline as plain staged code; LangGraph deferred (amends ADR-0004)
+**Context.** Research → evidence → ICP is linear with no human interruption; LangGraph's checkpointing would add a dependency without adding a branch or a pause.
+**Decision.** Implement it as explicit steps in `app/services/research/pipeline.py`, each committing its progress and timeline event, run by a Celery task. A failed run is re-run from the start (fetches are cheap and idempotent per run). LangGraph is reconsidered in M4/M5, where drafting loops and reply handling branch.
+
+## ADR-0018 — Evidence is per run; documents unique per (run, content hash)
+**Decision.** `research_documents` and `company_evidence` carry `run_id`; an ICP assessment points to its run, so a dossier always shows the exact evidence a score was computed from, and re-research never mutates history. (Supersedes the `U(company_id, content_sha256)` constraint planned in docs/06.)

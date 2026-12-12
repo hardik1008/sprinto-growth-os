@@ -8,7 +8,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, Member, Operator, request_context
 from app.core.config import get_settings
-from app.models import Campaign, CampaignCompany, CampaignSource, CampaignStatus, Company
+from app.integrations.runtime import llm_block_reason
+from app.models import Campaign, CampaignCompany, CampaignSource, CampaignStatus, Company, CompanyStatus
 from app.services.audit import RequestContext, record_audit
 from app.services.intake import IntakeError, run_intake
 from app.services.intake_parsing import IntakeParseError, parse_csv, parse_text, parse_xlsx
@@ -34,6 +35,11 @@ class PasteIn(BaseModel):
 
 class StatusIn(BaseModel):
     status: CampaignStatus
+
+
+class ResearchIn(BaseModel):
+    # pending: never researched or last attempt failed; all: re-research every company in the campaign
+    scope: str = Field(default="pending", pattern="^(pending|all)$")
 
 
 def _intake_failed(exc: IntakeError) -> HTTPException:
@@ -133,6 +139,9 @@ def get_campaign(campaign_id: uuid.UUID, member: Member, db: DB) -> dict:
     links = db.scalars(
         select(CampaignCompany).where(CampaignCompany.campaign_id == c.id).order_by(CampaignCompany.source_row)
     ).all()
+    from app.services.research.requests import assessment_summary, latest_assessments
+
+    icp = latest_assessments(db, [link.company_id for link in links])
     return {
         "id": str(c.id),
         "name": c.name,
@@ -150,6 +159,7 @@ def get_campaign(campaign_id: uuid.UUID, member: Member, db: DB) -> dict:
                 "status": link.company.status,
                 "raw_input": link.raw_input,
                 "source_row": link.source_row,
+                "icp": assessment_summary(icp.get(link.company_id)),
             }
             for link in links
         ],
@@ -168,6 +178,36 @@ def update_status(
                  after={"status": body.status.value}, ctx=ctx)
     db.commit()
     return {"id": str(c.id), "status": c.status}
+
+
+RESEARCHABLE = (CompanyStatus.pending, CompanyStatus.research_failed)
+MAX_RESEARCH_BATCH = 100
+
+
+@router.post("/{campaign_id}/research", status_code=status.HTTP_202_ACCEPTED)
+def research_campaign(
+    campaign_id: uuid.UUID, body: ResearchIn, member: Operator, db: DB, ctx: RequestContext = Depends(request_context)
+) -> dict:
+    from app.services.research.requests import QueueUnavailable, queue_research
+
+    c = _get_campaign(db, member, campaign_id)
+    if reason := llm_block_reason(db, member.workspace_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, reason)
+    stmt = select(Company).join(CampaignCompany, CampaignCompany.company_id == Company.id).where(
+        CampaignCompany.campaign_id == c.id)
+    if body.scope == "pending":
+        stmt = stmt.where(Company.status.in_(RESEARCHABLE))
+    companies = db.scalars(stmt.order_by(CampaignCompany.source_row).limit(MAX_RESEARCH_BATCH)).all()
+    queued = already = 0
+    for company in companies:
+        try:
+            _, created = queue_research(db, company=company, user_id=member.user_id, ctx=ctx, campaign_id=c.id)
+        except QueueUnavailable:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                                "The background job queue is unavailable. Start Redis and the worker, then retry.")
+        queued += created
+        already += not created
+    return {"queued": queued, "already_running": already, "considered": len(companies)}
 
 
 # Re-exported for the company router's "campaigns this company belongs to" lookup.

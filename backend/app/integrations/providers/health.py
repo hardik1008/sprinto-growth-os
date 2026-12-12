@@ -9,8 +9,10 @@ from urllib.parse import urlsplit
 
 import anthropic
 import httpx
+import openai
 
 from app.integrations.base import HealthResult, UsageInfo, timed
+from app.integrations.providers.llm import OPENAI_DEFAULT_MODEL
 
 TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 
@@ -57,6 +59,43 @@ def check_anthropic(cfg: dict[str, str]) -> HealthResult:
             True,
             f"API key valid; model {info.id} is available",
             {"model": info.id, "display_name": getattr(info, "display_name", None)},
+            usage=UsageInfo("health_check", {"requests": 1}, Decimal("0"), cost_is_estimate=False),
+        )
+
+    return timed(run)
+
+
+# ---------------------------------------------------------------- OpenAI-compatible
+def check_openai(cfg: dict[str, str]) -> HealthResult:
+    def run() -> HealthResult:
+        base_url = (cfg.get("base_url") or "").strip() or None
+        if base_url and not _validate_base_url(base_url):
+            return HealthResult(False, "Base URL must start with http:// or https://")
+        client = openai.OpenAI(api_key=cfg["api_key"], base_url=base_url, max_retries=0, timeout=15.0)
+        model = (cfg.get("model") or OPENAI_DEFAULT_MODEL).strip()
+        try:
+            info = client.models.retrieve(model)
+        except openai.AuthenticationError as exc:
+            detail = ""
+            if isinstance(exc.body, dict):
+                err = exc.body.get("error", exc.body)
+                detail = f" ({err.get('message', '')[:160]})" if isinstance(err, dict) else ""
+            return HealthResult(False, f"The provider rejected the API key{detail}")
+        except openai.PermissionDeniedError:
+            return HealthResult(False, "API key lacks permission for the Models endpoint")
+        except openai.NotFoundError:
+            return HealthResult(False, f"Model '{model}' is not available to this API key")
+        except openai.RateLimitError:
+            return HealthResult(False, "Rate limit or quota reached — check the account's billing/credits")
+        except openai.APIStatusError as exc:
+            return HealthResult(False, f"Provider API error (HTTP {exc.status_code})")
+        except openai.APIConnectionError:
+            return HealthResult(False, "Could not reach the API endpoint")
+        return HealthResult(
+            True,
+            f"API key valid; model {info.id} is available. (This check uses no tokens; it cannot confirm "
+            "remaining credit.)",
+            {"model": info.id},
             usage=UsageInfo("health_check", {"requests": 1}, Decimal("0"), cost_is_estimate=False),
         )
 

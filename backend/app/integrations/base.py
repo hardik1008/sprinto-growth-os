@@ -104,7 +104,7 @@ class SearchHit:
 class WebSearchProvider(Protocol):
     key: str
 
-    def search(self, query: str, *, max_results: int = 8) -> ProviderResult[list[SearchHit]]: ...
+    def search(self, query: str, *, max_results: int = 6, topic: str = "general") -> ProviderResult[list[SearchHit]]: ...
 
 
 @dataclass(frozen=True)
@@ -128,6 +128,7 @@ class LLMProvider(Protocol):
     key: str
 
     def structured(self, *, system: str, prompt: str, schema: type, task: str) -> ProviderResult[Any]: ...
+    model: str
 
 
 class EmailFinder(Protocol):

@@ -47,3 +47,18 @@ Each milestone ends with: full test run green, architecture review notes appende
   * Password reset requires a mail transport (M5/M7).
   * Dockerfiles and compose are unvalidated because no Docker daemon was available.
   * The Anthropic adapter's health check was not exercised against the live API, because no key was available and the build sandbox's network blocks provider hosts. Provider failures in the sandbox were surfaced exactly as returned.
+
+## Milestone 2 review notes
+
+**Built:** Celery + Redis job queue (`app/jobs.py`); SSRF-safe fetcher (http/https on default ports only, no IP literals or private/internal names, every resolved address must be public, each redirect re-checked, robots.txt honoured, 2 MB cap, HTML/text only); Trafilatura extraction (dates only from page markup, never guessed from body text); link selection by URL path first, with probes of `/careers`, `/jobs`, `/security`, `/trust`; Tavily and SearXNG search adapters (results on reputable/official domains are fetched; the rest are stored as 0.30-reliability snippets); OpenAI-compatible and Anthropic structured-output adapters; claim extraction in batches with prompt-injection rules; **verbatim excerpt verification in code**; per-run de-duplication; ICP scoring per docs/07 (LLM proposes anchors and cites evidence ids; code applies minimum reliability, staleness, inference cap, unknown-not-zero, coverage, rejection and review gates, bands); dossier with ICP breakdown, gates, evidence (facts vs weak signals) filterable per criterion, sources with fetch errors, live run progress; campaign-level "Research N"; companies list scores.
+
+**Verified:** 85 backend tests — fetch policy (unsafe URLs, private DNS answers, redirect to a private host, robots.txt, content type, size cap), excerpt verification, confidence formula, every scoring rule and gate, the full pipeline with test-only fake adapters (fabricated excerpt rejected and ignored, weak snippet cannot score, injected instruction stays inside the untrusted block), honest failure on model error, unreachable-site gate, API queueing, duplicate-run prevention, queue-down 503, campaign research. Live, against the real internet with the real worker: rocketlane.com — 23 of 25 sources retrieved (homepage, trust centre, pricing, press, customer stories, Tavily results including its own press releases), then OpenAI rejected the key as expired and the run failed with that exact message; no score was produced.
+
+**Not yet verified:** a successful live LLM extraction and scoring run (no working key), and the calibration set results. Both run as soon as a valid key is connected.
+
+**Known limitations carried forward:**
+* DNS rebinding between check and connect is mitigated in production only by an egress proxy that blocks private ranges (documented in the fetcher).
+* JS-only pages are read through their static HTML; a Playwright fallback is deferred until extraction misses are measured.
+* A runtime authentication failure fails the run but does not yet flip the integration to "error"; the next health test does.
+* The customer exclusion gate reports "not checked" until a customer list exists (Q7).
+* Buying intent (Agent 5) moved to M3 with decision-makers, as in docs/06.
