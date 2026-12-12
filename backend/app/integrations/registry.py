@@ -1,7 +1,7 @@
 """Catalogue of supported providers. Adding a provider = adding a descriptor + adapter here."""
 
 from app.integrations.base import Capability, ConfigField, ProviderDescriptor
-from app.integrations.providers import google, health
+from app.integrations.providers import crm, google, health
 
 API_KEY = ConfigField("api_key", "API key", secret=True)
 PRICE_FIELDS = (
@@ -146,13 +146,22 @@ PROVIDERS: dict[str, ProviderDescriptor] = {
             key="twenty",
             name="Twenty CRM",
             capabilities=(Capability.crm,),
-            description="Optional self-hosted CRM adapter. No CRM is assumed unless configured.",
-            fields=(ConfigField("base_url", "Instance URL"), API_KEY),
+            description="Pipeline changes (contacted, replied, meeting booked, opted out) are written to an outbox "
+                        "and delivered to Twenty: company, person, one opportunity per company and a note per event.",
+            fields=(
+                ConfigField("base_url", "Instance URL", placeholder="https://crm.example.com",
+                            help="Your Twenty instance (self-hosted or Twenty Cloud), without /rest."),
+                API_KEY,
+                ConfigField("stage_map", "Opportunity stages (JSON)", required=False,
+                            placeholder='{"contacted": "NEW", "replied": "SCREENING", "meeting_booked": "MEETING"}',
+                            help="Only if your opportunity stages differ from Twenty's defaults."),
+            ),
             docs_url="https://twenty.com/developers",
             cost_note="Free self-hosted (AGPL-3.0) or Twenty Cloud.",
             licence="AGPL-3.0",
-            health_check_note="Not available yet.",
-            available_from_milestone=6,
+            health_check_note="Reads one page of companies (nothing is written).",
+            health_check=crm.check_twenty,
+            default_priority=10,
         ),
     ]
 }

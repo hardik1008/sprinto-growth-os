@@ -10,12 +10,17 @@ import logging
 import uuid
 
 from celery import Celery
-from sqlalchemy import select
 from kombu.exceptions import OperationalError
+from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
-from app.integrations.runtime import get_email_finders, get_email_verifier, get_llm, get_search
+from app.integrations.runtime import (
+    get_email_finders,
+    get_email_verifier,
+    get_llm,
+    get_search,
+)
 from app.models import AgentRun, Company, CompanyStatus, RunStatus
 from app.services.audit import RunRecorder
 from app.services.research.fetcher import Fetcher
@@ -236,5 +241,44 @@ def followups_tick_all_task() -> None:
 def enqueue_mail_sync(workspace_id: uuid.UUID) -> None:
     try:
         mail_sync_task.apply_async(args=[str(workspace_id)], retry=False)
+    except OperationalError as exc:
+        raise JobQueueUnavailable(str(exc)) from exc
+
+
+# ---------------------------------------------------------------- CRM outbox (M6)
+celery_app.conf.beat_schedule["crm-flush-all"] = {"task": "crm.flush_all", "schedule": 120.0}
+
+
+@celery_app.task(name="crm.flush")
+def crm_flush_task(workspace_id: str) -> dict:
+    from app.integrations.runtime import get_crm
+    from app.services.crm.sync import flush
+
+    db = get_sessionmaker()()
+    try:
+        ws_id = uuid.UUID(workspace_id)
+        crm = get_crm(db, ws_id)
+        if crm is None:
+            return {"skipped": "no CRM connected"}
+        return flush(db, ws_id, crm).__dict__
+    finally:
+        db.close()
+
+
+@celery_app.task(name="crm.flush_all")
+def crm_flush_all_task() -> None:
+    from app.models import CrmEvent, CrmEventStatus
+
+    db = get_sessionmaker()()
+    try:
+        for ws_id in set(db.scalars(select(CrmEvent.workspace_id).where(CrmEvent.status == CrmEventStatus.pending))):
+            crm_flush_task.delay(str(ws_id))
+    finally:
+        db.close()
+
+
+def enqueue_crm_flush(workspace_id: uuid.UUID) -> None:
+    try:
+        crm_flush_task.apply_async(args=[str(workspace_id)], retry=False)
     except OperationalError as exc:
         raise JobQueueUnavailable(str(exc)) from exc

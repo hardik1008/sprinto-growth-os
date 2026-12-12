@@ -52,6 +52,15 @@ Conventions
 | POST | `/threads/{id}/close` | operator | `{reason}`; cancels pending follow-ups |
 | GET | `/follow-ups?status=` | member | Follow-up tasks with due time, state and draft link |
 | POST | `/follow-ups/{id}/cancel` | operator | `{reason}`; also rejects a pending follow-up draft |
+| GET/PUT | `/workspace/meetings` | member / owner/admin | Meeting rules: timezone, day_start, day_end, buffer_minutes (≥5), min_notice_hours, horizon_days, slots_to_offer |
+| GET | `/threads/{id}/slots` | member | Free slots from live free/busy, the rules, the open proposal and the thread's meetings; 409 if no calendar |
+| POST | `/threads/{id}/propose-times` | operator | Creates (or returns) the scheduling draft listing offered times; it needs approval before sending |
+| POST | `/threads/{id}/meetings` | operator | `{start}` (time-zone aware ISO); re-checks rules and free/busy, then books idempotently; 409 with the reasons if not allowed |
+| POST | `/meetings/{id}/cancel` | operator | `{reason}`; deletes the calendar event |
+| GET | `/meetings?scope=upcoming|past|all` | member | Meetings, open proposals, `calendar_connected` |
+| GET | `/crm/outbox?status=` | member | CRM events with status counts, errors and connection state |
+| POST | `/crm/events/{id}/retry` | operator | Failed event back to pending |
+| POST | `/crm/flush` | operator | Queue delivery now (202); 409 if no CRM, 503 if the job queue is down |
 | GET | `/integrations/google/oauth/start` | owner/admin | `{url}` to Google's consent screen; `state` is a signed, 10-minute token bound to the user and workspace |
 | GET | `/integrations/google/oauth/callback` | owner/admin (browser) | Exchanges the code, stores the refresh token encrypted, records the account; redirects to `/integrations?google=connected|error` |
 | GET | `/integrations` | member | Provider catalogue + workspace status (secrets masked) |

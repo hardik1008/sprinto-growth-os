@@ -16,7 +16,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.models import ActorType, Role, User, Workspace, WorkspaceMember
+from app.models import Role, User, Workspace, WorkspaceMember
 from app.services.audit import RequestContext, record_audit
 
 router = APIRouter(prefix="/auth", tags=["auth"])

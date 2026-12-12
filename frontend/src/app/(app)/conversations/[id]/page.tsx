@@ -16,6 +16,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/field";
 import { ErrorState, Skeleton } from "@/components/ui/states";
 import { followUpMeta, labelMeta, threadStatusMeta } from "@/components/features/conversations";
+import { SchedulingCard } from "@/components/features/meetings";
 
 const LABELS = Object.keys(labelMeta) as ReplyLabel[];
 
@@ -96,6 +97,8 @@ export default function ConversationPage() {
             </Card>
           ))}
         </div>
+        <div className="space-y-6">
+        <SchedulingCard threadId={t.id} status={t.status} operate={operate} />
         <Card className="h-fit">
           <CardHeader title="Follow-ups" description="Drafted for your approval when due; cancelled as soon as they reply, opt out or bounce." />
           {t.follow_ups.length === 0 ? <p className="px-5 pb-5 text-[13px] text-muted">None scheduled.</p> : (
@@ -119,6 +122,7 @@ export default function ConversationPage() {
             </ul>
           )}
         </Card>
+        </div>
       </div>
 
       {act.error && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[13px] text-red-700" role="alert">{act.error.message}</p>}

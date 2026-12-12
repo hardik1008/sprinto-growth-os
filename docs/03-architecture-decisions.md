@@ -68,7 +68,7 @@ Format: Context → Decision → Consequences. Status is *Accepted* unless noted
 
 ## ADR-0011 — CRM is provider-agnostic; no default provider
 
-**Decision.** `CRMProvider` interface (upsert company/contact, log activity, set status). No CRM is assumed. First concrete adapter: Twenty (self-hostable, open API) — only if configured. All syncs logged in `crm_sync_logs` with request digest and outcome; outbox pattern so a CRM outage never blocks the core workflow.
+**Decision.** `CRMProvider` interface (upsert company/contact, log activity, set status). No CRM is assumed. First concrete adapter: Twenty (self-hostable, open API) — only if configured. Every change is a row in `crm_outbox` with its outcome and last error; outbox pattern so a CRM outage never blocks the core workflow.
 
 ## ADR-0012 — Credentials encryption
 

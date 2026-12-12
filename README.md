@@ -13,7 +13,7 @@ An evidence-driven AI sales-intelligence and outbound platform for Sprinto's Gro
 | **M3 Intent, people, emails**: median-of-3 ICP scoring with split/near-threshold flags, homepage retry, buying intent, decision-maker discovery and deterministic contact scoring, Hunter/Apollo email finding and verification, Decision Makers page | ✅ Done: 139 backend tests; live checks in docs/09 |
 | **M4 Drafting, quality, approval**: approved-claims library, deterministic personalisation brief, draft → judge → retry loop, code-scored quality rubric with hard failures, immutable versions, hash-bound approvals, recipient gate, Review Studio | ✅ Done: 159 backend tests; live check in docs/09 |
 | **M5 Gmail, replies, follow-ups**: Google OAuth (Gmail + Calendar), guarded idempotent send, mailbox sync with reconciliation of interrupted sends, rule-then-model reply classification with fixed actions, immediate opt-out/bounce suppression, follow-ups drafted for approval, Conversations and Follow-ups pages, Celery worker + beat in Compose | ✅ Done: 174 backend tests (Gmail faked; not exercised live, no Google OAuth client available) |
-| M6 Google Calendar, CRM, meeting booking | Planned |
+| **M6 Calendar, meetings, CRM**: meeting rules (weekdays, working hours, minimum gap, notice), free slots from Google free/busy, a "times offered" email that goes through Review Studio, reply-detected slot acceptance, idempotent booking re-checked right before the event is created, cancel/decline handling, transactional CRM outbox with an ordered, retried Twenty adapter, Meetings page | ✅ Done: 184 backend tests (Calendar and Twenty faked; not exercised live) |
 | M7 Learning engine, analytics, hardening, evaluation | Planned |
 
 Design documents are in [`docs/`](docs):

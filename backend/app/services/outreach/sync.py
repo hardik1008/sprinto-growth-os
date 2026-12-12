@@ -19,7 +19,13 @@ from app.models import (
     MessageStatus,
     ThreadStatus,
 )
-from app.services.outreach.replies import Decision, ReplyLabel, apply, bounced_address, classify_and_apply
+from app.services.outreach.replies import (
+    Decision,
+    ReplyLabel,
+    apply,
+    bounced_address,
+    classify_and_apply,
+)
 
 OPEN = (ThreadStatus.active, ThreadStatus.needs_attention, ThreadStatus.interested, ThreadStatus.meeting_booked)
 LOOKBACK_DAYS = 60
@@ -33,6 +39,7 @@ class SyncStats:
     outbound_seen: int = 0
     bounces: int = 0
     reconciled: int = 0
+    invitation_updates: int = 0
     errors: list[str] = field(default_factory=list)
 
 
@@ -119,6 +126,13 @@ def sync_workspace(db: Session, workspace_id, mailer, llm) -> SyncStats:
             classify_and_apply(db, thread, msg, llm)
         thread.last_synced_at = datetime.now(UTC)
         db.commit()
+    try:
+        from app.services.scheduling.service import check_responses
+
+        stats.invitation_updates = check_responses(db, workspace_id, mailer)
+    except GoogleError as exc:
+        db.rollback()
+        stats.errors.append(f"Invitation responses: {exc}")
     try:
         _bounces(db, workspace_id, mailer, stats)
         db.commit()

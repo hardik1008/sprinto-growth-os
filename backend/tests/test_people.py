@@ -23,9 +23,22 @@ from app.models import (
     Suppression,
     SuppressionReason,
 )
-from app.services.people.discovery import AGENT, PeopleDeps, PeopleOut, PersonOut, run_people_discovery
+from app.services.people.discovery import (
+    AGENT,
+    PeopleDeps,
+    PeopleOut,
+    PersonOut,
+    run_people_discovery,
+)
 from app.services.research.pipeline import ResearchDeps, run_company_research
-from app.services.scoring.contact import Candidate, SourceRef, rank_contacts, role_category, score_contact, seniority
+from app.services.scoring.contact import (
+    Candidate,
+    SourceRef,
+    rank_contacts,
+    role_category,
+    score_contact,
+    seniority,
+)
 from tests.test_research import SITE, FakeFetcher, FakeLLM, _company_and_run, _import
 
 NOW = datetime.now(UTC)

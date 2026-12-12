@@ -94,3 +94,13 @@ def get_google(db: Session, workspace_id: uuid.UUID):
     except CredentialDecryptionError:
         return None
     return GoogleClient(cfg) if cfg.get("refresh_token") else None
+
+
+def get_crm(db: Session, workspace_id: uuid.UUID):
+    from app.integrations.providers.crm import CRM_ADAPTERS
+
+    for row in _candidates(db, workspace_id, CRM_ADAPTERS):
+        adapter = _build(row, CRM_ADAPTERS)
+        if adapter:
+            return adapter
+    return None

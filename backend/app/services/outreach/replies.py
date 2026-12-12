@@ -28,6 +28,8 @@ from app.models import (
     EmailThread,
     FollowUpStatus,
     FollowUpTask,
+    MeetingProposal,
+    ProposalStatus,
     ReplyClassification,
     ReplyLabel,
     SuppressionReason,
@@ -36,6 +38,7 @@ from app.models import (
     Workspace,
 )
 from app.services.audit import RequestContext, record_audit
+from app.services.crm.outbox import emit
 from app.services.outreach.common import cancel_follow_ups, suppress, working_day_at
 from app.services.research.pipeline import UNTRUSTED_RULES
 
@@ -133,6 +136,7 @@ class ReplyOut(BaseModel):
     referral_name: str | None
     referral_email: str | None
     proposed_times: list[str]
+    accepted_slot: int | None  # 1-based index into the times we offered, only if they clearly accept one
 
 
 REPLY_SYSTEM = f"""You classify a reply to a B2B sales email. You do not answer it.
@@ -143,13 +147,16 @@ question (asks something before deciding) | not_now (maybe later / timing) | not
 opt_out (asks not to be contacted again) | referral (points to another person) | out_of_office | auto_reply | unclear.
 Quote 1–3 short phrases VERBATIM from the reply that justify the label. If they name another person, give the name
 and address exactly as written. List any times they propose exactly as written. return_date as YYYY-MM-DD only if
-stated. confidence 0–1; use < 0.6 when the reply could reasonably mean two different things.
+stated. If we offered numbered times and they clearly accept exactly one, give its number as accepted_slot (else
+null). confidence 0–1; use < 0.6 when the reply could reasonably mean two different things.
 """
 
 
-def llm_classify(llm, msg: EmailMessage, text: str, db: Session, workspace_id) -> Decision:
+def llm_classify(llm, msg: EmailMessage, text: str, db: Session, workspace_id,
+                 offered: list[str] | None = None) -> Decision:
+    times = ("\n\nTimes we offered:\n" + "\n".join(f"{i}. {t}" for i, t in enumerate(offered, 1))) if offered else ""
     res = llm.structured(system=REPLY_SYSTEM, task="reply_classification", schema=ReplyOut,
-                         prompt=f"Original subject: {msg.subject}\n\n<reply>\n{text[:6000]}\n</reply>")
+                         prompt=f"Original subject: {msg.subject}{times}\n\n<reply>\n{text[:6000]}\n</reply>")
     if res.usage:
         db.add(UsageRecord(workspace_id=workspace_id, provider=llm.key, operation=res.usage.operation,
                            units=res.usage.units, cost_usd=res.usage.cost_usd,
@@ -164,6 +171,8 @@ def llm_classify(llm, msg: EmailMessage, text: str, db: Session, workspace_id) -
         "referral_name": o.referral_name if o.referral_name and o.referral_name.lower() in norm else None,
         "referral_email": o.referral_email.lower() if o.referral_email and o.referral_email.lower() in norm else None,
         "proposed_times": [t for t in o.proposed_times if " ".join(t.split()).lower() in norm][:5],
+        "accepted_slot": o.accepted_slot if offered and o.accepted_slot and 1 <= o.accepted_slot <= len(offered)
+        and quotes else None,
     }.items() if v}
     conf = max(0.0, min(1.0, o.confidence))
     review = conf < MIN_CONFIDENCE or not quotes
@@ -189,12 +198,14 @@ def apply(db: Session, thread: EmailThread, msg: EmailMessage, d: Decision, *, u
             actions.append(f"added {addr} to the suppression list")
         thread.status = ThreadStatus.opted_out
         company.status = CompanyStatus.opted_out
+        emit(db, company=company, contact=contact, kind="opted_out", key=str(thread.id))
     elif label == ReplyLabel.bounce:
         if contact and contact.email:
             contact.email_status = EmailStatus.invalid
             suppress(db, ws.id, contact.email, SuppressionReason.bounce, "Hard bounce from the mail system")
             actions.append(f"marked {contact.email} invalid and suppressed it")
         thread.status = ThreadStatus.bounced
+        emit(db, company=company, contact=contact, kind="bounced", key=str(thread.id))
     elif label == ReplyLabel.out_of_office:
         back = d.details.get("return_date")
         start = datetime.fromisoformat(back).replace(tzinfo=UTC) if back else datetime.now(UTC)
@@ -209,9 +220,16 @@ def apply(db: Session, thread: EmailThread, msg: EmailMessage, d: Decision, *, u
     elif label in (ReplyLabel.interested, ReplyLabel.meeting_request):
         thread.status = ThreadStatus.interested
         company.status = CompanyStatus.replied
+        emit(db, company=company, contact=contact, kind="replied", key=str(msg.id),
+             details={"label": label.value, "quote": (d.evidence or [""])[0]})
+        if (idx := d.details.get("accepted_slot")) and (p := _open_proposal(db, thread)):
+            p.status, p.accepted_slot = ProposalStatus.accepted, idx
+            actions.append(f"they accepted {p.slots[idx - 1]['label']} — book it from the conversation")
     elif label == ReplyLabel.not_interested:
         thread.status = ThreadStatus.not_interested
         company.status = CompanyStatus.closed
+        emit(db, company=company, contact=contact, kind="not_interested", key=str(msg.id),
+             details={"quote": (d.evidence or [""])[0]})
     if label in ATTENTION or (d.needs_review and label not in (ReplyLabel.opt_out, ReplyLabel.bounce)):
         thread.status = ThreadStatus.needs_attention
         company.status = CompanyStatus.replied
@@ -234,11 +252,19 @@ def apply(db: Session, thread: EmailThread, msg: EmailMessage, d: Decision, *, u
     return c
 
 
+def _open_proposal(db: Session, thread: EmailThread) -> MeetingProposal | None:
+    return db.scalar(select(MeetingProposal).where(
+        MeetingProposal.thread_id == thread.id, MeetingProposal.status == ProposalStatus.sent,
+        MeetingProposal.expires_at > datetime.now(UTC)).order_by(MeetingProposal.created_at.desc()).limit(1))
+
+
 def classify_and_apply(db: Session, thread: EmailThread, msg: EmailMessage, llm) -> ReplyClassification:
     text = new_text(msg.body_text)
     d = rule_classify(msg, text)
     if d is None:
-        d = llm_classify(llm, msg, text, db, thread.workspace_id) if llm else Decision(
+        p = _open_proposal(db, thread)
+        offered = [s["label"] for s in p.slots] if p else None
+        d = llm_classify(llm, msg, text, db, thread.workspace_id, offered) if llm else Decision(
             ReplyLabel.unclear, 0.0, "No language model connected: a person must read this reply", "rule",
             needs_review=True)
         # The model may miss an opt-out phrased unusually; it may never override one the rules found.

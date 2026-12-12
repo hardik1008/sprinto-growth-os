@@ -149,3 +149,30 @@ Every company now reaches the same decision on repeat runs (in M2, Rocketlane ga
 * OAuth state forgery refused; connect flow end to end
 
 **Not verified live:** no Google OAuth client is available in this environment, so Gmail and Calendar calls follow Google's documented REST API but have not been run against a real mailbox. Connect one on the Integrations page to try it; the connection test reads the mailbox profile and sends nothing.
+
+## Milestone 6 review notes (completed)
+
+**Built:**
+* **Meeting rules** (`scheduling/rules.py`): 30 minutes, Monday–Friday, 10:00–18:00 Asia/Kolkata, a gap of at least 5 minutes (default 15) on both sides so meetings are never back to back, a minimum notice (12 h) and a look-ahead window (10 days). Admins change them in Settings. Each rule gives a plain reason when a time breaks it.
+* **Agent 14, scheduling** (`scheduling/service.py`):
+  * Free slots come from Google free/busy, plus our own booked meetings and the times already offered to other prospects. One slot per day is offered first (late morning if possible), so the choice spans days.
+  * "Offer times" creates a scheduling email listing the slots. It is an ordinary draft: it needs approval in Review Studio and goes out through the same guarded send path.
+  * When the prospect replies, the reply classifier gets the offered times and may say which one was accepted, with a verbatim quote. It never books by itself; the thread shows "Book accepted time".
+  * Booking re-checks the thread state, every rule and live free/busy, then commits a `booking` row with key `sha256("meeting:" + thread + ":" + start)` before calling Calendar. A double click returns the same meeting. An interrupted call is found again through the event's private `sgos_key` property, never created twice.
+  * The event has a Meet link and invites the prospect. When booked, follow-ups stop and the thread and company move to "meeting booked". Cancelling deletes the event and puts the thread back to "interested". If the prospect declines, the mailbox sync sees it and the thread needs attention.
+* **Agent 15, CRM** (`crm/outbox.py`, `crm/sync.py`, `providers/crm.py`): events are written to `crm_outbox` in the same transaction as the change they describe, so a CRM outage never blocks outreach. A worker delivers them every 2 minutes, in order per company. A failed event blocks later events for that company until it is retried; retries back off as 2^attempts minutes, up to 5 tries. The Twenty adapter finds or creates the company (by domain), the person (by email) and one opportunity per company. It moves the opportunity stage (contacted → NEW, replied → SCREENING, meeting → MEETING; mappable in config) and adds a note for each event. IDs are kept in `crm_links`.
+* UI: Scheduling card on each conversation (offer times, book the accepted, listed or a custom time, cancel), Meetings page (upcoming/past, times offered, calendar-disconnected state), meeting rules in Settings, CRM sync panel on Integrations (counts, errors, retry, deliver now).
+
+**Verified:** 184 backend tests with a fake Calendar and fake Twenty HTTP:
+* rules reject weekends, out-of-hours, short notice, busy and back-to-back times
+* free slots spread across days
+* offer → approve → send → accepted reply → book → CRM events in order
+* a time taken after it was offered is refused at booking
+* an interrupted booking is recovered, not duplicated
+* cancel and decline
+* opted-out threads cannot be scheduled
+* settings validation
+* CRM outbox ordering, link reuse and retry
+* Twenty request shapes
+
+**Not verified live:** no Google OAuth client or Twenty instance is available here. The Calendar and Twenty calls follow their documented REST APIs. Connect both on the Integrations page to try them.

@@ -29,14 +29,22 @@ from app.models import (
     EmailThread,
     FollowUpStatus,
     FollowUpTask,
+    MeetingProposal,
     MessageDirection,
     MessageStatus,
+    ProposalStatus,
     ThreadStatus,
     UsageRecord,
     Workspace,
 )
 from app.services.audit import RequestContext, record_audit
-from app.services.drafting.agent import active_approval, approval_valid, outreach_settings, recipient_gate
+from app.services.crm.outbox import emit
+from app.services.drafting.agent import (
+    active_approval,
+    approval_valid,
+    outreach_settings,
+    recipient_gate,
+)
 from app.services.outreach.common import is_suppressed, start_of_today, working_day_at
 
 
@@ -98,6 +106,9 @@ def check(db: Session, draft: EmailDraft, *, mailbox: str | None) -> SendCheck:
         t = db.get(EmailThread, draft.thread_id) if draft.thread_id else None
         if t is None:
             reasons.append("Follow-up has no thread")
+        elif draft.kind == DraftKind.scheduling:
+            if t.status not in (ThreadStatus.interested, ThreadStatus.needs_attention, ThreadStatus.active):
+                reasons.append(f"The thread is {t.status.value.replace('_', ' ')}: times can no longer be offered")
         elif t.status != ThreadStatus.active:
             reasons.append(f"The thread is {t.status.value.replace('_', ' ')}: follow-ups stop once they reply")
     if not mailbox:
@@ -171,6 +182,12 @@ def send_draft(db: Session, draft_id, mailer, *, user_id=None, ctx: RequestConte
             db.add(FollowUpTask(workspace_id=ws.id, thread_id=thread.id, step=step,
                                 due_at=working_day_at(ws, now, days), status=FollowUpStatus.scheduled))
         draft.thread_id = thread.id
+        emit(db, company=db.get(Company, draft.company_id), contact=contact, kind="contacted", key=str(thread.id),
+             details={"subject": v.subject, "sent_at": now.isoformat(), "to": v.to_email})
+    elif draft.kind == DraftKind.scheduling:
+        p = db.scalar(select(MeetingProposal).where(MeetingProposal.draft_id == draft.id))
+        if p:
+            p.status = ProposalStatus.sent
     else:
         task = db.scalar(select(FollowUpTask).where(FollowUpTask.draft_id == draft.id))
         if task:

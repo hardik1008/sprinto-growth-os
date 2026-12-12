@@ -3,7 +3,12 @@ import io
 import pytest
 from openpyxl import Workbook
 
-from app.services.intake_parsing import IntakeParseError, parse_csv, parse_text, parse_xlsx
+from app.services.intake_parsing import (
+    IntakeParseError,
+    parse_csv,
+    parse_text,
+    parse_xlsx,
+)
 
 
 def test_parse_text_splits_lines_commas_and_tracks_lines():

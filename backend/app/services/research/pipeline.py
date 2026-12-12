@@ -43,8 +43,13 @@ from app.models import (
 from app.services.audit import RunRecorder, record_audit
 from app.services.research import evidence as ev
 from app.services.research.extract import PageContent, extract_page
-from app.services.research.sources import ATS_HOSTS, CAREERS_WORDS, RELIABILITY, classify, registrable
-from app.services.scoring.intent import INTENT_PROMPT_VERSION, intent_rubric_for_prompt, score_intent
+from app.services.research.sources import (
+    ATS_HOSTS,
+    CAREERS_WORDS,
+    RELIABILITY,
+    classify,
+    registrable,
+)
 from app.services.scoring.icp import (
     ALL_TAGS,
     CRITERIA_BY_KEY,
@@ -56,6 +61,11 @@ from app.services.scoring.icp import (
     combine_samples,
     rubric_for_prompt,
     score_icp,
+)
+from app.services.scoring.intent import (
+    INTENT_PROMPT_VERSION,
+    intent_rubric_for_prompt,
+    score_intent,
 )
 
 AGENT = "company_research"

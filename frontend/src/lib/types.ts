@@ -487,3 +487,64 @@ export interface FollowUpItem extends FollowUpView {
   company: { id: string; domain: string; display_name: string | null };
   contact: { full_name: string; title: string } | null;
 }
+
+// ---------------------------------------------------------------- M6: meetings and CRM
+export type MeetingStatus = "booking" | "booked" | "declined" | "cancelled" | "failed";
+export type ProposalStatus = "drafted" | "sent" | "accepted" | "cancelled" | "expired";
+
+export interface MeetingView {
+  id: string;
+  status: MeetingStatus;
+  starts_at: string;
+  ends_at: string;
+  timezone: string;
+  label: string;
+  attendee_email: string;
+  attendee_response: string | null;
+  meet_link: string | null;
+  html_link: string | null;
+  error: string | null;
+  cancel_reason: string | null;
+  thread_id: string | null;
+  company: { id: string; domain: string; display_name: string | null };
+  contact: { full_name: string; title: string } | null;
+}
+
+export interface OfferedSlot { start: string; end: string; label: string }
+
+export interface ProposalView {
+  id: string;
+  status: ProposalStatus;
+  slots: OfferedSlot[];
+  accepted_slot: number | null;
+  draft_id: string | null;
+  expires_at: string;
+}
+
+export interface SlotsResponse {
+  slots: { start: string; label: string }[];
+  rules: { minutes: number; buffer_minutes: number; day_start: string; day_end: string; timezone: string };
+  proposal: ProposalView | null;
+  meetings: MeetingView[];
+}
+
+export interface MeetingSettings {
+  timezone: string;
+  day_start: string;
+  day_end: string;
+  buffer_minutes: number;
+  min_notice_hours: number;
+  horizon_days: number;
+  slots_to_offer: number;
+  meeting_minutes: number;
+}
+
+export type CrmEventStatus = "pending" | "sent" | "failed" | "skipped";
+
+export interface CrmOutbox {
+  connected: boolean;
+  provider: string | null;
+  counts: Partial<Record<CrmEventStatus, number>>;
+  items: { id: string; kind: string; event: string; status: CrmEventStatus; company: string; attempts: number;
+    last_error: string | null; created_at: string; sent_at: string | null; next_attempt_at: string | null }[];
+}

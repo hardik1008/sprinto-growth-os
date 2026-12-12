@@ -8,10 +8,15 @@ from sqlalchemy import select, text
 
 from app.db.session import get_sessionmaker
 from app.integrations.base import ProviderResult, UsageInfo
-from app.models import Contact, DraftVersion, EmailStatus
-from app.services.drafting.agent import DraftOut, JudgeOut, run_drafting
+from app.models import Contact, EmailStatus
 from app.services.drafting.agent import ClaimOut as DClaim
-from app.services.drafting.quality import DraftUnderTest, JudgeVerdict, content_hash, evaluate
+from app.services.drafting.agent import DraftOut, JudgeOut, run_drafting
+from app.services.drafting.quality import (
+    DraftUnderTest,
+    JudgeVerdict,
+    content_hash,
+    evaluate,
+)
 from app.services.people.discovery import PeopleDeps, run_people_discovery
 from app.services.research.pipeline import ResearchDeps, run_company_research
 from tests.test_people import PEOPLE_SITE, FakeFinder, FakePeopleLLM, FakeVerifier

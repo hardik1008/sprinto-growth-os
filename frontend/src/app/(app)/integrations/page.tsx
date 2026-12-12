@@ -10,6 +10,7 @@ import { formatDateTime, humanize } from "@/lib/format";
 import { can, useSession } from "@/lib/session";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
+import { CrmOutboxCard } from "@/components/features/meetings";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
@@ -140,6 +141,7 @@ export default function IntegrationsPage() {
       ) : (
         <>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{q.data.filter((i) => i.available).map((i) => <ProviderCard key={i.key} i={i} admin={admin} />)}</div>
+          <div className="mt-8"><CrmOutboxCard canOperate={can.operate(session.data?.role)} /></div>
           <h2 className="mb-3 mt-10 text-[13px] font-medium uppercase tracking-[0.1em] text-faint">Planned adapters</h2>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{q.data.filter((i) => !i.available).map((i) => <ProviderCard key={i.key} i={i} admin={admin} />)}</div>
         </>

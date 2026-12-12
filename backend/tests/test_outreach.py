@@ -274,7 +274,7 @@ def test_model_classifies_interested_and_only_verified_quotes_kept(client, ready
     llm = FakeReplyLLM(ReplyOut(label="meeting_request", confidence=0.9, rationale="Proposes a time",
                                 evidence_quotes=["Could we talk Thursday at 3pm?", "I love your product"],
                                 return_date=None, referral_name=None, referral_email=None,
-                                proposed_times=["Thursday at 3pm", "Friday 9am"]))
+                                proposed_times=["Thursday at 3pm", "Friday 9am"], accepted_slot=None))
     _sync(client, mailer, llm)
     t = client.get(f"/api/threads/{tid}").json()
     assert t["status"] == "interested" and t["label"]["evidence"] == ["Could we talk Thursday at 3pm?"]
@@ -287,7 +287,7 @@ def test_low_confidence_reply_goes_to_a_person(client, ready, mailer):  # noqa: 
     mailer.reply("t1", "Hmm, maybe. Who else uses this?")
     llm = FakeReplyLLM(ReplyOut(label="interested", confidence=0.4, rationale="Ambiguous",
                                 evidence_quotes=["maybe"], return_date=None, referral_name=None, referral_email=None,
-                                proposed_times=[]))
+                                proposed_times=[], accepted_slot=None))
     _sync(client, mailer, llm)
     t = client.get(f"/api/threads/{tid}").json()
     assert t["status"] == "needs_attention" and t["label"]["needs_review"]
@@ -366,7 +366,7 @@ def test_follow_up_drafted_for_approval_then_sent_in_thread(client, ready, maile
     mailer.reply("t1", "Not interested, thanks for checking.")
     _sync(client, mailer, FakeReplyLLM(ReplyOut(
         label="not_interested", confidence=0.95, rationale="Declines", evidence_quotes=["Not interested"],
-        return_date=None, referral_name=None, referral_email=None, proposed_times=[])))
+        return_date=None, referral_name=None, referral_email=None, proposed_times=[], accepted_slot=None)))
     db = get_sessionmaker()()
     assert tick(db, ws, FakeDraftLLM(bodies=(FOLLOW,)), now=later + timedelta(days=30)).drafted == 0
     db.close()

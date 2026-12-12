@@ -90,7 +90,7 @@ Transitions are validated in code (`ALLOWED_TRANSITIONS` map). Every transition 
 * Parse prospect's proposed times (LLM → structured datetime + tz) → validate against rules → re-check free/busy → create event with idempotency key `sha256(thread_id + slot_start)` → confirm. Race: if slot taken between check and create, re-propose.
 
 ### Agent 15 — CRM (M6)
-* Outbox table → worker pushes to configured CRM; retries with backoff; `crm_sync_logs`. No provider → outbox items remain `not_configured` (visible).
+* `crm_outbox` rows are written in the same transaction as the event (sent, reply, opt-out, bounce, meeting). A worker delivers them every 2 minutes, in order per company, with backoff (2^attempts min, 5 tries). With no CRM connected, events stay pending and visible on the Integrations page.
 
 ### Agent 16 — Learning (M7)
 * Diff original vs approved text per section (opening, value prop, CTA, sign-off); LLM labels edit categories; a **proposed rule** requires ≥ 3 independent edits (distinct drafts, distinct companies) with the same category; human approves → new `learning_rules` version; rules applied to future drafting prompts; rollback = activate previous version. No fine-tuning.

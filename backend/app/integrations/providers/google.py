@@ -231,6 +231,12 @@ class GoogleClient:
                           json={**event, "conferenceData": {"createRequest": {
                               "requestId": request_id, "conferenceSolutionKey": {"type": "hangoutsMeet"}}}})
 
+    def get_event(self, event_id: str) -> dict:
+        return self._call("GET", f"{CALENDAR}/calendars/primary/events/{event_id}")
+
+    def delete_event(self, event_id: str) -> None:
+        self._call("DELETE", f"{CALENDAR}/calendars/primary/events/{event_id}", params={"sendUpdates": "all"})
+
     def find_event(self, private_key: str) -> dict | None:
         data = self._call("GET", f"{CALENDAR}/calendars/primary/events",
                           params={"privateExtendedProperty": f"sgos_key={private_key}", "maxResults": 1})

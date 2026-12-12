@@ -8,8 +8,8 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
-    CheckConstraint,
     Boolean,
+    CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
@@ -489,6 +489,7 @@ class DraftKind(str, enum.Enum):
     first_touch = "first_touch"
     follow_up_1 = "follow_up_1"
     follow_up_2 = "follow_up_2"
+    scheduling = "scheduling"  # reply offering meeting times (M6): built from a template, not by the model
 
 
 class DraftStatus(str, enum.Enum):
@@ -681,3 +682,95 @@ class FollowUpTask(IdMixin, TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (UniqueConstraint("thread_id", "step"),)
+
+
+# ---------------------------------------------------------------- meetings and CRM (M6)
+class ProposalStatus(str, enum.Enum):
+    drafted = "drafted"  # reply offering times is waiting for approval
+    sent = "sent"
+    accepted = "accepted"
+    cancelled = "cancelled"
+    expired = "expired"
+
+
+class MeetingStatus(str, enum.Enum):
+    booking = "booking"  # recorded before the calendar call; reconciled by its key if the outcome is unknown
+    booked = "booked"
+    declined = "declined"  # the prospect declined the invitation
+    cancelled = "cancelled"
+    failed = "failed"
+
+
+class MeetingProposal(IdMixin, TimestampMixin, Base):
+    __tablename__ = "meeting_proposals"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    thread_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("email_threads.id", ondelete="CASCADE"), index=True)
+    draft_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("email_drafts.id", ondelete="SET NULL"))
+    slots: Mapped[list] = mapped_column(JSONB, nullable=False)  # [{"start": iso, "end": iso, "label": str}]
+    status: Mapped[ProposalStatus] = mapped_column(_enum(ProposalStatus, "proposal_status"), nullable=False)
+    accepted_slot: Mapped[int | None] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class Meeting(IdMixin, TimestampMixin, Base):
+    __tablename__ = "meetings"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    thread_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("email_threads.id", ondelete="SET NULL"))
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("contacts.id", ondelete="SET NULL"))
+    proposal_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("meeting_proposals.id", ondelete="SET NULL"))
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    attendee_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    status: Mapped[MeetingStatus] = mapped_column(_enum(MeetingStatus, "meeting_status"), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    provider_event_id: Mapped[str | None] = mapped_column(String(300), unique=True)
+    meet_link: Mapped[str | None] = mapped_column(String(500))
+    html_link: Mapped[str | None] = mapped_column(String(1000))
+    attendee_response: Mapped[str | None] = mapped_column(String(32))
+    error: Mapped[str | None] = mapped_column(Text)
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+    booked_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class CrmEventStatus(str, enum.Enum):
+    pending = "pending"  # waiting to be delivered (or for a CRM to be connected)
+    sent = "sent"
+    failed = "failed"  # gave up after the retry limit; retry by hand
+    skipped = "skipped"  # superseded, or nothing to do
+
+
+class CrmEvent(IdMixin, Base):
+    """Transactional outbox: written in the same transaction as the change it describes, delivered later."""
+
+    __tablename__ = "crm_outbox"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"))
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("contacts.id", ondelete="SET NULL"))
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)  # contacted | replied | meeting_booked | ...
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    status: Mapped[CrmEventStatus] = mapped_column(_enum(CrmEventStatus, "crm_event_status"), nullable=False,
+                                                   index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    provider: Mapped[str | None] = mapped_column(String(32))
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    response_summary: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CrmLink(IdMixin, TimestampMixin, Base):
+    """Our record ↔ the CRM's record, so repeat deliveries update instead of duplicating."""
+
+    __tablename__ = "crm_links"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False)  # company | contact | opportunity
+    entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(200), nullable=False)
+
+    __table_args__ = (UniqueConstraint("workspace_id", "provider", "entity_type", "entity_id"),)

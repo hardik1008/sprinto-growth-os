@@ -9,10 +9,22 @@ from sqlalchemy.exc import IntegrityError
 from app.api.deps import DB, Member, Operator, request_context
 from app.core.config import get_settings
 from app.integrations.runtime import llm_block_reason
-from app.models import Campaign, CampaignCompany, CampaignSource, CampaignStatus, Company, CompanyStatus
+from app.models import (
+    Campaign,
+    CampaignCompany,
+    CampaignSource,
+    CampaignStatus,
+    Company,
+    CompanyStatus,
+)
 from app.services.audit import RequestContext, record_audit
 from app.services.intake import IntakeError, run_intake
-from app.services.intake_parsing import IntakeParseError, parse_csv, parse_text, parse_xlsx
+from app.services.intake_parsing import (
+    IntakeParseError,
+    parse_csv,
+    parse_text,
+    parse_xlsx,
+)
 
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 

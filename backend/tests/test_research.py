@@ -5,7 +5,6 @@ test database. Domains use the reserved `example.*` names.
 """
 
 import socket
-import uuid
 from decimal import Decimal
 
 import httpx
@@ -25,7 +24,7 @@ from app.models import (
     UsageRecord,
 )
 from app.services.research import evidence as ev
-from app.services.research.fetcher import Fetcher, FetchBlocked, check_url
+from app.services.research.fetcher import FetchBlocked, Fetcher, check_url
 from app.services.research.pipeline import (
     ClaimOut,
     CriterionOut,

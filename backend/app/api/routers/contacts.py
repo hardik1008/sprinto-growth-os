@@ -8,7 +8,14 @@ from sqlalchemy import func, select
 
 from app.api.deps import DB, Member, Operator, request_context
 from app.integrations.runtime import get_email_finders, get_email_verifier
-from app.models import Company, CompanyStatus, Contact, ContactRank, ContactVerification, EmailStatus
+from app.models import (
+    Company,
+    CompanyStatus,
+    Contact,
+    ContactRank,
+    ContactVerification,
+    EmailStatus,
+)
 from app.services.audit import RequestContext, record_audit
 from app.services.people.discovery import find_email
 

@@ -13,11 +13,11 @@ assert "sgos_test" in os.environ["DATABASE_URL"] or os.environ.get("ALLOW_NON_TE
 )
 
 import pytest  # noqa: E402
-from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
+from alembic import command  # noqa: E402
 from app.api.routers.auth import login_limiter  # noqa: E402
 from app.db.base import Base  # noqa: E402
 from app.db.session import get_engine  # noqa: E402

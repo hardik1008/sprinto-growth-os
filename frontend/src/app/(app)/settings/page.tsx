@@ -15,6 +15,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/field";
 import { ErrorState, TableSkeleton } from "@/components/ui/states";
 import { ClaimsCard, OutreachCard } from "@/components/features/outreach-settings";
+import { MeetingRulesCard } from "@/components/features/meetings";
 
 const ROLES: Role[] = ["owner", "admin", "growth_lead", "reviewer", "viewer"];
 const select = "h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm focus:border-amber-500 focus:outline-none";
@@ -163,6 +164,7 @@ export default function SettingsPage() {
       <div className="space-y-6">
         <WorkspaceCard />
         <OutreachCard />
+        <MeetingRulesCard admin={can.administer(session.data?.role)} />
         <ClaimsCard />
         <MembersCard />
         <SuppressionCard />

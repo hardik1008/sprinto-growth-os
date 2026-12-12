@@ -5,8 +5,8 @@ from sqlalchemy import func, or_, select
 
 from app.api.deps import DB, Member, Operator, request_context
 from app.api.routers.campaigns import campaigns_for_company
-from app.integrations.runtime import llm_block_reason
 from app.api.routers.contacts import contact_dict, current_contacts
+from app.integrations.runtime import llm_block_reason
 from app.models import (
     AgentRun,
     Company,
@@ -26,9 +26,9 @@ from app.services.research.requests import (
     queue_people,
     queue_research,
 )
-from app.services.scoring.intent import INTENT_SIGNALS
 from app.services.research.sources import CATEGORY_LABELS
 from app.services.scoring.icp import ICP_CRITERIA
+from app.services.scoring.intent import INTENT_SIGNALS
 
 router = APIRouter(prefix="/companies", tags=["companies"])
 

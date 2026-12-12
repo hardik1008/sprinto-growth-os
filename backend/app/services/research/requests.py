@@ -27,7 +27,10 @@ def active_run(db: Session, company: Company) -> AgentRun | None:
 def queue_research(db: Session, *, company: Company, user_id: uuid.UUID, ctx: RequestContext | None,
                    campaign_id: uuid.UUID | None = None) -> tuple[AgentRun, bool]:
     """Create a queued run and hand it to the worker. Returns (run, created)."""
-    from app.jobs import JobQueueUnavailable, enqueue_research  # local import: jobs imports the pipeline
+    from app.jobs import (  # local import: jobs imports the pipeline
+        JobQueueUnavailable,
+        enqueue_research,
+    )
 
     existing = active_run(db, company)
     if existing:
