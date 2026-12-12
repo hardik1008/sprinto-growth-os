@@ -77,7 +77,8 @@ TAG_HELP = {
     "security_hiring": "open security/GRC/compliance/infosec roles; engineering roles that mention security",
     "industry": "industry or vertical the company serves (BFSI, healthcare, HR tech, defence, deep tech, ...)",
     "growth_signals": "launches, new regions, partnerships, headcount growth in the last 12 months",
-    "competitor_signal": "the company itself sells compliance-automation software (e.g. SOC 2 / ISO 27001 automation)",
+    "competitor_signal": "the company itself sells security-compliance automation software (SOC 2 / ISO 27001 / GRC "
+                         "automation, trust management). Automating other things — contracts, billing, HR — is NOT this",
     "acquisition_or_shutdown": "acquired, merged, shutting down, large layoffs",
 }
 
@@ -111,8 +112,11 @@ Rules:
   (the only exception: security_hiring `none_visible` when a careers page was retrieved and shows no such roles).
 - Cite the evidence ids (like E3) that support each anchor. Prefer verified facts with higher reliability.
 - Judge recency against today's date given below (e.g. "Series A–C within 36 months").
-- Also report: evidence that the company itself sells compliance-automation software (competitor), evidence of an
-  acquisition or shutdown, and conflicts where evidence items contradict each other on b2b_saas, growth_stage or org_scale.
+- Also report: evidence that the company itself sells security-compliance automation software (SOC 2 / ISO 27001 /
+  GRC automation — a direct Sprinto competitor; contract, billing or HR automation is NOT), evidence of an acquisition
+  or shutdown, and conflicts where RELIABLE evidence items (reliability ≥ 0.75) contradict each other on b2b_saas,
+  growth_stage or org_scale. A low-reliability snippet disagreeing with an official source is not a conflict:
+  prefer the official source.
 - Rationale: one or two plain sentences that reference evidence ids.
 """
 
@@ -517,7 +521,7 @@ def _score(ctx: _Ctx, items: list[CompanyEvidence]) -> IcpAssessment:
 
     views = {str(e.id): EvidenceView(id=str(e.id), reliability=Decimal(e.reliability),
                                      verbatim_verified=e.verbatim_verified, claim_type=e.claim_type,
-                                     freshness_days=e.freshness_days) for e in originals}
+                                     freshness_days=e.freshness_days, excerpt=e.excerpt) for e in originals}
     suppressed = ctx.db.scalar(select(Suppression.id).where(
         Suppression.workspace_id == ctx.company.workspace_id, Suppression.domain == ctx.company.domain)) is not None
     result = score_icp(ScoringInput(

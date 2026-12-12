@@ -6,11 +6,12 @@ that proposal into a number or a decision lives here, in plain code, and is unit
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-PROMPT_VERSION = "icp-v1"
+PROMPT_VERSION = "icp-v2"
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,7 @@ class EvidenceView:
     claim_type: str  # fact | inference
     freshness_days: int | None
     duplicate_of: str | None = None
+    excerpt: str = ""
 
 
 @dataclass
@@ -154,6 +156,16 @@ def _resolve(ids: list[str], evidence: dict[str, EvidenceView]) -> list[Evidence
             seen.add(ev.id)
             out.append(ev)
     return out
+
+
+# A competitor rejection needs the excerpt itself to name a compliance product area — "automation" of
+# something else (contracts, billing) is not Sprinto's market. Found by the calibration set (SpotDraft).
+COMPLIANCE_PRODUCT = re.compile(
+    r"soc\s?2|iso\s?27001|compliance automation|automate[sd]? compliance|continuous compliance|"
+    r"\bgrc\b|governance,? risk|trust management|audit readiness|hipaa compliance|gdpr compliance",
+    re.IGNORECASE,
+)
+CONFLICT_MIN_RELIABILITY = Decimal("0.75")
 
 
 def _strong(ids: list[str], evidence: dict[str, EvidenceView]) -> list[EvidenceView]:
@@ -226,11 +238,17 @@ def score_icp(inp: ScoringInput) -> ScoringResult:
         gates.append({"key": key, "kind": kind, "triggered": triggered, "detail": detail,
                       "evidence_ids": evidence_ids or []})
 
-    competitor = _strong(inp.competitor_evidence_ids, inp.evidence)
+    competitor = [e for e in _strong(inp.competitor_evidence_ids, inp.evidence) if COMPLIANCE_PRODUCT.search(e.excerpt)]
     acquisition = _strong(inp.acquisition_evidence_ids, inp.evidence)
     material = {"b2b_saas", "growth_stage", "org_scale"}
-    conflicts = [cf for cf in inp.conflicts
-                 if cf.get("criterion") in material and len(_resolve(cf.get("evidence_ids", []), inp.evidence)) >= 2]
+    # Conflicts count only between reliable, verified facts: a 0.30 snippet disagreeing with the company's own
+    # announcement is noise, not a conflict (found by the calibration set).
+    conflicts = []
+    for cf in inp.conflicts:
+        reliable = [e for e in _resolve(cf.get("evidence_ids", []), inp.evidence)
+                    if e.verbatim_verified and e.claim_type == "fact" and e.reliability >= CONFLICT_MIN_RELIABILITY]
+        if cf.get("criterion") in material and len(reliable) >= 2:
+            conflicts.append({**cf, "evidence_ids": [e.id for e in reliable]})
     no_evidence = not inp.evidence
 
     gate("not_b2b", "reject", b2b_consumer_strong, "Strong evidence that the company is not B2B")

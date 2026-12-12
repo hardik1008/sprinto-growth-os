@@ -139,9 +139,9 @@ def test_confidence_formula_and_dates():
 
 
 # ---------------------------------------------------------------- ICP scoring
-def E(id_, rel="1.00", verified=True, kind="fact", days=None):
+def E(id_, rel="1.00", verified=True, kind="fact", days=None, excerpt="We automate SOC 2 compliance for startups"):
     return EvidenceView(id=id_, reliability=Decimal(rel), verbatim_verified=verified, claim_type=kind,
-                        freshness_days=days)
+                        freshness_days=days, excerpt=excerpt)
 
 
 FULL = {
@@ -463,3 +463,19 @@ def test_campaign_research_and_viewer_forbidden(client, owner, monkeypatch):
     r = client.post(f"/api/campaigns/{camp}/research", json={"scope": "pending"})
     assert r.json() == {"queued": 0, "already_running": 1, "considered": 1}
     assert client.get(f"/api/campaigns/{camp}").json()["companies"][0]["icp"] is None
+
+
+def test_competitor_gate_needs_compliance_product_wording():
+    clm = {"e1": E("e1", excerpt="AI driven end-to-end contract lifecycle management platform that automates contracts")}
+    assert score_icp(_inp(evidence=clm, competitor_evidence_ids=["e1"])).decision == "qualified"
+    grc = {"e1": E("e1", excerpt="Automate SOC 2 and ISO 27001 compliance in weeks")}
+    assert score_icp(_inp(evidence=grc, competitor_evidence_ids=["e1"])).decision == "not_qualified"
+
+
+def test_conflict_needs_two_reliable_sources():
+    ev_ = {"e1": E("e1"), "s": E("s", rel="0.30")}
+    weak = score_icp(_inp(evidence=ev_, conflicts=[{"criterion": "org_scale", "evidence_ids": ["e1", "s"], "note": "x"}]))
+    assert weak.decision == "qualified"
+    ev2 = {"e1": E("e1"), "e2": E("e2", rel="0.85")}
+    strong = score_icp(_inp(evidence=ev2, conflicts=[{"criterion": "org_scale", "evidence_ids": ["e1", "e2"], "note": "x"}]))
+    assert strong.decision == "needs_review"
