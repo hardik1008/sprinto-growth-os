@@ -288,9 +288,13 @@ class FakeLLM:
     key = "openai"
     model = "fake-model"
 
-    def __init__(self, fail_scoring=False):
+    def __init__(self, fail_scoring=False, failing_scoring_calls=0):
+        import threading
+
         self.fail_scoring = fail_scoring
+        self.failing_scoring_calls = failing_scoring_calls  # the first N scoring calls fail
         self.prompts = []
+        self._lock = threading.Lock()
 
     def structured(self, *, system, prompt, schema, task):
         self.prompts.append((task, prompt))
@@ -309,7 +313,10 @@ class FakeLLM:
                 claims.append(ClaimOut(source_ref=ref, claim="Has 10,000 employees", excerpt="We have 10,000 employees",
                                        claim_type="fact", tags=["org_scale"], date=None))
             return ProviderResult(True, self.key, data=ExtractionOut(sources=sources, claims=claims), usage=usage)
-        if self.fail_scoring:
+        with self._lock:
+            fail_this = self.failing_scoring_calls > 0
+            self.failing_scoring_calls -= 1
+        if self.fail_scoring or fail_this:
             return ProviderResult(False, self.key, error="icp_scoring: the API key was rejected", usage=usage)
         import re
 

@@ -72,4 +72,4 @@ def assessment_summary(a: IcpAssessment | None) -> dict | None:
     if a is None:
         return None
     return {"score": float(a.total_score), "decision": a.decision, "coverage": float(a.coverage),
-            "version": a.version, "created_at": a.created_at}
+            "version": a.version, "created_at": a.created_at, "flags": a.flags}

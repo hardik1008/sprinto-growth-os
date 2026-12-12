@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     in the Integrations page and stored encrypted in the database.
     """
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore", env_ignore_empty=True)
 
     environment: str = Field(default="development", alias="APP_ENV")
     database_url: str = Field(alias="DATABASE_URL")
@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     research_max_pages: int = 8
     research_max_bytes: int = 2 * 1024 * 1024
     research_max_searches: int = 4
+    # Independent ICP scoring calls per run; the median is kept (Milestone 3). 1 disables sampling.
+    icp_scoring_samples: int = Field(default=3, ge=1, le=5, alias="ICP_SCORING_SAMPLES")
+    # Seconds to wait before retrying a homepage that timed out or failed at the network level.
+    research_retry_delay: float = 3.0
 
     # Intake limits
     intake_max_rows: int = 500

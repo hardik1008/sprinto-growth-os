@@ -123,6 +123,7 @@ def get_company(company_id: uuid.UUID, member: Member, db: DB) -> dict:
             "known_max": assessment.known_max, "coverage": float(assessment.coverage),
             "decision": assessment.decision, "criteria": assessment.criteria, "gates": assessment.gates,
             "model": assessment.model, "prompt_version": assessment.prompt_version,
+            "samples": assessment.samples, "flags": assessment.flags,
             "created_at": assessment.created_at, "run_id": str(assessment.run_id) if assessment.run_id else None,
         },
         "rubric": [{"key": k.key, "label": k.label, "max": k.max} for k in ICP_CRITERIA],

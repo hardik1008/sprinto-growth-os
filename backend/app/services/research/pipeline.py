@@ -12,7 +12,9 @@ run with the provider's message, and criteria without verified evidence stay `un
 
 from __future__ import annotations
 
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -49,6 +51,7 @@ from app.services.scoring.icp import (
     EvidenceView,
     Judgement,
     ScoringInput,
+    combine_samples,
     rubric_for_prompt,
     score_icp,
 )
@@ -285,6 +288,10 @@ def _pick_links(content: PageContent, domain: str, limit: int, already: set[str]
     return chosen
 
 
+def _transient(error: str | None) -> bool:
+    return bool(error) and (error == "Timed out" or error.startswith("Network error"))
+
+
 FALLBACK_PATHS = {"careers": ("/careers", "/jobs"), "security": ("/security", "/trust")}
 
 
@@ -298,6 +305,13 @@ def _crawl(ctx: _Ctx) -> None:
         doc, home_content = _store_fetch(ctx, url, origin="site_crawl")
         if home_content:
             break
+    # A timeout or dropped connection is often transient (calibration: zomato.com timed out on one run of
+    # three). Retry once after a short pause; an HTTP refusal (403, robots.txt) is final and is not retried.
+    if not home_content and ctx.docs and all(_transient(d.error) for d in ctx.docs):
+        ctx.rec.event("step", "Homepage did not respond — retrying once", {"errors": [d.error for d in ctx.docs]})
+        ctx.db.commit()
+        time.sleep(get_settings().research_retry_delay)
+        doc, home_content = _store_fetch(ctx, candidates[0], origin="site_crawl")
     ctx.homepage_ok = home_content is not None
     if not home_content:
         ctx.rec.event("warning", "Website could not be read", {"errors": [d.error for d in ctx.docs]})
@@ -514,12 +528,19 @@ def _score(ctx: _Ctx, items: list[CompanyEvidence]) -> IcpAssessment:
         f"Careers page retrieved: {'yes' if ctx.careers_ok else 'no'}\n\n"
         f"# Rubric\n{rubric_for_prompt()}\n\n<evidence>\n{evidence_block}\n</evidence>"
     )
-    res: ProviderResult = ctx.deps.llm.structured(system=SCORE_SYSTEM, prompt=prompt, schema=IcpOut,
-                                                  task="icp_scoring")
-    _usage(ctx, ctx.deps.llm.key, res.usage, res.ok)
-    if not res.ok:
-        raise ResearchFailed(f"ICP scoring failed: {res.error}")
-    out: IcpOut = res.data
+    n = get_settings().icp_scoring_samples
+
+    def call(_: int) -> ProviderResult:
+        return ctx.deps.llm.structured(system=SCORE_SYSTEM, prompt=prompt, schema=IcpOut, task="icp_scoring")
+
+    with ThreadPoolExecutor(max_workers=n) as pool:  # independent samples of the same evidence
+        responses: list[ProviderResult] = list(pool.map(call, range(n)))
+    for res in responses:
+        _usage(ctx, ctx.deps.llm.key, res.usage, res.ok)
+    ok = [r for r in responses if r.ok]
+    # A majority of samples must succeed; otherwise the median would rest on too little.
+    if len(ok) * 2 <= n:
+        raise ResearchFailed(f"ICP scoring failed: {next(r.error for r in responses if not r.ok)}")
 
     def to_ids(refs: list[str]) -> list[str]:
         return [str(id_of[r.strip()]) for r in refs if r.strip() in id_of]
@@ -529,23 +550,34 @@ def _score(ctx: _Ctx, items: list[CompanyEvidence]) -> IcpAssessment:
                                      freshness_days=e.freshness_days, excerpt=e.excerpt) for e in originals}
     suppressed = ctx.db.scalar(select(Suppression.id).where(
         Suppression.workspace_id == ctx.company.workspace_id, Suppression.domain == ctx.company.domain)) is not None
-    result = score_icp(ScoringInput(
-        judgements=[Judgement(j.criterion, j.anchor_id, to_ids(j.evidence_ids), j.rationale) for j in out.criteria],
-        evidence=views,
-        careers_page_retrieved=ctx.careers_ok,
-        competitor_evidence_ids=to_ids(out.competitor_evidence_ids),
-        acquisition_evidence_ids=to_ids(out.acquisition_or_shutdown_evidence_ids),
-        conflicts=[{"criterion": c.criterion, "side_a": to_ids(c.side_a_evidence_ids),
-                    "side_b": to_ids(c.side_b_evidence_ids), "note": c.note[:300]} for c in out.conflicts],
-        suppressed=suppressed,
-        site_reachable=ctx.homepage_ok,
-    ))
+
+    def score(out: IcpOut):
+        return score_icp(ScoringInput(
+            judgements=[Judgement(j.criterion, j.anchor_id, to_ids(j.evidence_ids), j.rationale)
+                        for j in out.criteria],
+            evidence=views,
+            careers_page_retrieved=ctx.careers_ok,
+            competitor_evidence_ids=to_ids(out.competitor_evidence_ids),
+            acquisition_evidence_ids=to_ids(out.acquisition_or_shutdown_evidence_ids),
+            conflicts=[{"criterion": c.criterion, "side_a": to_ids(c.side_a_evidence_ids),
+                        "side_b": to_ids(c.side_b_evidence_ids), "note": c.note[:300]} for c in out.conflicts],
+            suppressed=suppressed,
+            site_reachable=ctx.homepage_ok,
+        ))
+
+    scored = [(score(r.data), r.data) for r in ok]
+    consensus = combine_samples([s for s, _ in scored], failed=len(responses) - len(ok))
+    result = consensus.result
+    out = next(o for s, o in scored if s.total == result.total)
+    ctx.rec.event("step", f"Scored {len(ok)} of {n} independent samples",
+                  {"samples": consensus.samples, "flags": consensus.flags})
     version = (ctx.db.scalar(select(func.max(IcpAssessment.version)).where(
         IcpAssessment.company_id == ctx.company.id)) or 0) + 1
     assessment = IcpAssessment(
         company_id=ctx.company.id, run_id=ctx.run.id, version=version, total_score=result.total,
         known_max=result.known_max, coverage=result.coverage, criteria=result.criteria, gates=result.gates,
         decision=result.decision, model=getattr(ctx.deps.llm, "model", None), prompt_version=PROMPT_VERSION,
+        samples=consensus.samples, flags=consensus.flags,
     )
     ctx.db.add(assessment)
     # A display name is only set from a source about the company (never guessed).

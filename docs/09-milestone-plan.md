@@ -70,3 +70,23 @@ Conclusions: (1) agreement is not the metric to optimise on ten labels written b
 * A runtime authentication failure fails the run but does not yet flip the integration to "error"; the next health test does.
 * The customer exclusion gate reports "not checked" until a customer list exists (Q7).
 * Buying intent (Agent 5) moved to M3 with decision-makers, as in docs/06.
+
+## Milestone 3 review notes (in progress)
+
+### Part 1: scoring stability (done)
+
+**Built:** each research run scores the same evidence with 3 independent calls (`ICP_SCORING_SAMPLES`, 1–5) in parallel; code scores each sample with the unchanged rubric and keeps the **median** (lower middle for an even count). If the samples reach different decisions, a `split_decision` review gate sends the company to **needs review**. A score within 5 points of 65 or 80 is flagged `near_threshold` (shown on the dossier and in tables; it never changes the decision). A majority of samples must succeed, else the run fails with the provider's error; one failed sample is flagged `partial_samples`. A homepage that times out or drops the connection is retried once after 3 s; HTTP refusals (403, robots.txt) are final. Prompt version `icp-v4`; migration `0003` adds `icp_assessments.samples` and `.flags`.
+
+**Verified:** 111 backend tests (median, split, even count, near-threshold boundaries, gate/coverage exclusions, partial and majority failure, homepage retry vs no retry on 403). Live, each company run twice end to end:
+
+| Company | Run 1 (samples) | Run 2 (samples) | Decision both runs |
+|---|---|---|---|
+| rocketlane.com | 59.5 (62.0, 59.5, 59.5) | 59.5 (59.5, 59.5, 59.5) | not qualified |
+| spotdraft.com | 72.0 (74.0, 67.0, 72.0) | 74.0 (72.0, 74.0, 74.0) | needs review |
+| hevodata.com | 64.5 (64.5, 66.5, 55.0) | 64.5 (59.0, 66.5, 64.5) | needs review: split samples, near threshold |
+| zomato.com | 19.7, not-B2B gate | 5.2, not-B2B gate | not qualified |
+
+Every company now reaches the same decision on repeat runs (in M2, Rocketlane gave three different scores across three runs). Rocketlane is consistently below 65 because its own pages show multiple certifications and an in-house GRC team (compliance urgency 4/25); our "should qualify" hypothesis was probably wrong. Whether a compliance-mature company should still be pursued is a **Growth Lead decision** about the rubric, not a scoring bug. Cost: scoring is now 3 calls, adding roughly 40–60% to the model tokens per company; Tavily use is unchanged.
+
+**Still open:** labelled companies judged by the Growth Lead (accuracy is still measured against our own hypotheses); per-run evidence extraction itself still varies (Zomato's coverage was 80% vs 55%).
+

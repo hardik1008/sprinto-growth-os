@@ -365,6 +365,10 @@ class IcpAssessment(IdMixin, Base):
     decision: Mapped[IcpDecision] = mapped_column(_enum(IcpDecision, "icp_decision"), nullable=False)
     model: Mapped[str | None] = mapped_column(String(120))
     prompt_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    # Independent scoring samples ({score, decision, coverage}) and stability flags
+    # (split_decision, near_threshold, partial_samples). Added in Milestone 3.
+    samples: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    flags: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (UniqueConstraint("company_id", "version"),)

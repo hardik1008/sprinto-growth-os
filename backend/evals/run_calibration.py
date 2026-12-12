@@ -37,6 +37,8 @@ from app.services.research.pipeline import AGENT, ResearchDeps, run_company_rese
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--only", default="", help="comma-separated domains to run (default: all)")
+    ap.add_argument("--repeat", type=int, default=1, help="run each company this many times (stability check)")
     args = ap.parse_args()
     here = Path(__file__).parent
     cfg = Config(str(here.parent / "alembic.ini"))
@@ -52,12 +54,14 @@ def main() -> None:
 
     data = json.loads((here / "icp_calibration.json").read_text())
     db = get_sessionmaker()()
-    ws = Workspace(name="ICP calibration")
-    db.add(ws)
-    db.commit()
     rows = []
-    for item in data["companies"][: args.limit]:
+    only = {d.strip() for d in args.only.split(",") if d.strip()}
+    items = [i for i in data["companies"] if not only or normalize_website(i["website"]).domain in only]
+    for item in [i for i in items[: args.limit] for _ in range(args.repeat)]:
         nd = normalize_website(item["website"])
+        ws = Workspace(name="ICP calibration")  # one per run, so --repeat can add the same domain again
+        db.add(ws)
+        db.flush()
         company = Company(workspace_id=ws.id, domain=nd.domain, website_url=item["website"])
         db.add(company)
         db.flush()
@@ -74,7 +78,8 @@ def main() -> None:
         rows.append((nd.domain, decision, float(a.total_score) if a else None, float(a.coverage) if a else None,
                      "/".join(item["expected"]), ok))
         print(f"{'✓' if ok else '✗'} {nd.domain:22} {decision:24} score={rows[-1][2]} coverage={rows[-1][3]} "
-              f"expected={rows[-1][4]} gates={[g['key'] for g in (a.gates if a else []) if g['triggered']]}", flush=True)
+              f"expected={rows[-1][4]} gates={[g['key'] for g in (a.gates if a else []) if g['triggered']]} "
+              f"samples={[s['score'] for s in (a.samples if a else [])]} flags={a.flags if a else []}", flush=True)
     agree = sum(r[5] for r in rows)
     print(f"\nAgreement with hypotheses: {agree}/{len(rows)}")
 

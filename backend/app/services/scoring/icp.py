@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-PROMPT_VERSION = "icp-v3"
+PROMPT_VERSION = "icp-v4"
 
 
 @dataclass(frozen=True)
@@ -290,6 +290,53 @@ def score_icp(inp: ScoringInput) -> ScoringResult:
                 r[k] = float(r[k])
     return ScoringResult(total=total, known_max=known_max, coverage=coverage, criteria=rows, gates=gates,
                          decision=decision)
+
+
+# Calibration showed a single scoring call can move a company by ~10 points between runs. Each run therefore
+# scores several independent samples of the same evidence; code takes the median and flags disagreement.
+NEAR_THRESHOLD_POINTS = Decimal(5)
+
+
+@dataclass
+class Consensus:
+    result: ScoringResult  # the median sample, with its decision replaced by the consensus decision
+    samples: list[dict[str, Any]]
+    flags: list[str]
+
+
+def combine_samples(results: list[ScoringResult], failed: int = 0) -> Consensus:
+    """Median of independently scored samples. The decision stands only if every sample agrees;
+    otherwise the company goes to human review. A score close to a band edge is flagged, not changed."""
+    if not results:
+        raise ValueError("no scoring samples")
+    ordered = sorted(results, key=lambda r: r.total)
+    chosen = ordered[(len(ordered) - 1) // 2]  # lower middle for an even count: the conservative pick
+    decisions = [r.decision for r in results]
+    samples = [{"score": float(r.total), "decision": r.decision, "coverage": float(r.coverage)} for r in results]
+    flags: list[str] = []
+    gates = list(chosen.gates)
+    decision = chosen.decision
+    if len(results) > 1:
+        split = len(set(decisions)) > 1
+        gates.append({"key": "split_decision", "kind": "review", "triggered": split,
+                      "detail": (f"Independent scoring samples disagreed: {', '.join(d.replace('_', ' ') for d in decisions)}"
+                                 if split else f"{len(results)} independent scoring samples agreed"),
+                      "evidence_ids": []})
+        if split:
+            flags.append("split_decision")
+            decision = "needs_review"
+    score_decided = not any(g["triggered"] and g["kind"] == "reject" for g in chosen.gates) \
+        and chosen.coverage >= MIN_COVERAGE
+    if score_decided and any(abs(chosen.total - edge) < NEAR_THRESHOLD_POINTS for edge in (REVIEW_MIN, QUALIFIED_MIN)):
+        flags.append("near_threshold")
+    if failed:
+        flags.append("partial_samples")
+    return Consensus(
+        result=ScoringResult(total=chosen.total, known_max=chosen.known_max, coverage=chosen.coverage,
+                             criteria=chosen.criteria, gates=gates, decision=decision),
+        samples=[*samples, *({"score": None, "decision": None, "error": True} for _ in range(failed))],
+        flags=flags,
+    )
 
 
 def rubric_for_prompt() -> str:

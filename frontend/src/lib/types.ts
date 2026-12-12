@@ -42,12 +42,22 @@ export interface CampaignSummary {
 
 export type IcpDecision = "qualified" | "needs_review" | "not_qualified" | "insufficient_evidence";
 
+export type IcpFlag = "split_decision" | "near_threshold" | "partial_samples";
+
+export interface IcpSample {
+  score: number | null;
+  decision: IcpDecision | null;
+  coverage?: number;
+  error?: boolean;
+}
+
 export interface IcpSummary {
   score: number;
   decision: IcpDecision;
   coverage: number;
   version: number;
   created_at: string;
+  flags?: IcpFlag[];
 }
 
 export interface CompanyRow {
@@ -142,6 +152,8 @@ export interface IcpAssessment {
   gates: IcpGate[];
   model: string | null;
   prompt_version: string;
+  samples: IcpSample[];
+  flags: IcpFlag[];
   created_at: string;
   run_id: string | null;
 }

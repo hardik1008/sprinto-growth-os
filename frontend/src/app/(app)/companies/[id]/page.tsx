@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorState, Skeleton } from "@/components/ui/states";
 import { CompanyStatusBadge, RunStatusBadge } from "@/components/ui/status";
-import { DecisionBadge } from "@/components/features/icp";
+import { DecisionBadge, flagMeta } from "@/components/features/icp";
 
 const TAG_LABELS: Record<string, string> = {
   b2b_saas: "B2B model", growth_stage: "Stage", compliance_urgency: "Compliance", enterprise_exposure: "Enterprise",
@@ -62,6 +62,27 @@ function IcpScoreCard({ a }: { a: IcpAssessment }) {
         ({a.known_max} of 100 points); unknown criteria are not counted as zero. Assessed {formatDateTime(a.created_at)}
         {a.model ? <> with <span className="font-mono text-[11px]">{a.model}</span></> : null} · v{a.version}.
       </p>
+      {a.samples.length > 1 && (
+        <div className="mt-3 border-t border-line pt-3">
+          <p className="text-[12px] text-muted">
+            Median of {a.samples.length} independent scoring samples:{" "}
+            {a.samples.map((s, i) => (
+              <span key={i} className="tabular font-medium text-ink-2">
+                {i > 0 && " · "}{s.error ? "failed" : s.score?.toFixed(1)}
+              </span>
+            ))}
+          </p>
+        </div>
+      )}
+      {a.flags.length > 0 && (
+        <ul className="mt-3 space-y-1.5">
+          {a.flags.map((f) => (
+            <li key={f} className="rounded-md bg-amber-50 px-2.5 py-1.5 text-[12px] leading-relaxed text-amber-800">
+              <span className="font-medium">{flagMeta[f].label}.</span> {flagMeta[f].help}
+            </li>
+          ))}
+        </ul>
+      )}
     </Card>
   );
 }
